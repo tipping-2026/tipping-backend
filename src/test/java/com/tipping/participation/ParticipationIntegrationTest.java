@@ -5,17 +5,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.tipping.auth.entity.Account;
 import com.tipping.auth.repository.AccountRepository;
-import com.tipping.auth.repository.NotificationRepository;
 import com.tipping.global.exception.BusinessException;
 import com.tipping.groupbuy.dto.GroupBuyCreateRequest;
 import com.tipping.groupbuy.entity.GroupBuy;
 import com.tipping.groupbuy.repository.GroupBuyRepository;
 import com.tipping.participation.dto.JoinResponse;
 import com.tipping.participation.entity.ParticipationStatus;
-import com.tipping.participation.repository.FollowUpRecordRepository;
 import com.tipping.participation.repository.ParticipationRepository;
 import com.tipping.participation.service.ParticipationErrorCode;
 import com.tipping.participation.service.ParticipationService;
+import com.tipping.support.TestDataCleaner;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,10 +37,9 @@ class ParticipationIntegrationTest {
 
     @Autowired ParticipationService participationService;
     @Autowired ParticipationRepository participationRepository;
-    @Autowired FollowUpRecordRepository followUpRecordRepository;
     @Autowired GroupBuyRepository groupBuyRepository;
     @Autowired AccountRepository accountRepository;
-    @Autowired NotificationRepository notificationRepository;
+    @Autowired TestDataCleaner cleaner;
     @Autowired StringRedisTemplate redis;
 
     // 참여는 실제 계정을 가리키므로 테스트용 계정 100개를 만든다. accounts.get(0)이 1번 사용자.
@@ -49,13 +47,7 @@ class ParticipationIntegrationTest {
 
     @BeforeEach
     void clean() {
-        // FK 순서: follow_up_record → participation → notification → group_buy → account
-        followUpRecordRepository.deleteAll();
-        participationRepository.deleteAll();
-        notificationRepository.deleteAll();
-        groupBuyRepository.deleteAll();
-        accountRepository.deleteAll();
-        redis.getConnectionFactory().getConnection().serverCommands().flushDb();
+        cleaner.clean();
         accounts = new ArrayList<>();
         for (int i = 1; i <= 100; i++) {
             accounts.add(accountRepository.save(Account.create("user" + i + "@test.dev", "pw", "사용자" + i)));
@@ -143,7 +135,8 @@ class ParticipationIntegrationTest {
 
         assertThat(waiting.status()).isEqualTo(ParticipationStatus.WAITING);
         assertThat(waiting.queueNo()).isEqualTo(2);
-        assertThat(participationService.getPosition(accountId(2), g.getId()).aheadCount()).isEqualTo(1);
+        // 대기자 줄 기준: 자리를 받은 사람은 세지 않는다 (내 앞에 대기자 0명, 반납되면 내가 맨 앞)
+        assertThat(participationService.getPosition(accountId(2), g.getId()).aheadCount()).isZero();
 
         participationService.leave(accountId(2), g.getId());
         assertThatThrownBy(() -> participationService.getPosition(accountId(2), g.getId()))

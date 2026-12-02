@@ -25,4 +25,9 @@ public class ItemTypeRegistry {
         }
         return type;
     }
+
+    // 화면용 목록. 새 ItemType 구현체를 추가하면 이 목록(과 API)이 코드 수정 없이 늘어난다.
+    public List<ItemType> all() {
+        return types.values().stream().sorted(java.util.Comparator.comparing(ItemType::code)).toList();
+    }
 }

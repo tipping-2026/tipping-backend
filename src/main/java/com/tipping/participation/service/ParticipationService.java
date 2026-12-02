@@ -1,5 +1,7 @@
 package com.tipping.participation.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tipping.auth.repository.AccountRepository;
 import com.tipping.global.exception.BusinessException;
 import com.tipping.global.exception.CommonErrorCode;
@@ -8,14 +10,22 @@ import com.tipping.groupbuy.repository.GroupBuyRepository;
 import com.tipping.groupbuy.service.GroupBuyErrorCode;
 import com.tipping.participation.dto.EnqueueResult;
 import com.tipping.participation.dto.JoinResponse;
+import com.tipping.participation.dto.ParticipationDetailResponse;
 import com.tipping.participation.dto.PositionResponse;
 import com.tipping.participation.entity.Participation;
 import com.tipping.participation.entity.ParticipationStatus;
 import com.tipping.participation.repository.ParticipationRepository;
 import com.tipping.participation.repository.WaitingQueueRepository;
+import com.tipping.payment.service.PaymentMethodRegistry;
+import com.tipping.payment.service.PgHealthMonitor;
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -23,15 +33,22 @@ import org.springframework.transaction.support.TransactionTemplate;
 // 참여하기 흐름 (QA-2 C Redis 대기열 + DB 자리)
 // 1. JoinPolicy.check → 2. Redis Lua 한 번(계정당 1건·순번·자리 차감)
 // 3. 자리를 받았으면 decreaseSeat + groupBuy.join으로 만든 Participation 저장(한 트랜잭션) → 4. 실패하면 Redis 자리를 되돌림(R1)
+// 자리 반납(포기·만료·결제 실패·취소)은 releaseSeat 하나로 모인다: DB 자리 +1 → 맨 앞 대기자에게 자리 넘김(admitNext) → 입장 워커.
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ParticipationService {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final JoinPolicy joinPolicy;
     private final WaitingQueueRepository waitingQueueRepository;
     private final ParticipationRepository participationRepository;
     private final GroupBuyRepository groupBuyRepository;
     private final AccountRepository accountRepository;
+    private final AdmissionWorker admissionWorker;
+    private final PaymentMethodRegistry paymentMethodRegistry;
+    private final PgHealthMonitor pgHealthMonitor;
     private final TransactionTemplate transactionTemplate;
 
     public JoinResponse join(Long accountId, Long groupBuyId) {
@@ -77,13 +94,24 @@ public class ParticipationService {
 
     public PositionResponse getPosition(Long accountId, Long groupBuyId) {
         Long queueNo = waitingQueueRepository.findQueueNo(groupBuyId, accountId);
-        Long rank = waitingQueueRepository.rank(groupBuyId, accountId);
-        if (queueNo == null || rank == null) {
+        if (queueNo == null) {
             throw new BusinessException(ParticipationErrorCode.NOT_IN_QUEUE);
         }
-        ParticipationStatus status = participationRepository.findByGroupBuyIdAndAccountId(groupBuyId, accountId)
-                .map(Participation::getStatus).orElse(ParticipationStatus.WAITING);
-        return new PositionResponse(queueNo, rank, status);
+        GroupBuy groupBuy = groupBuyRepository.findById(groupBuyId)
+                .orElseThrow(() -> new BusinessException(GroupBuyErrorCode.GROUPBUY_NOT_FOUND));
+        LocalDateTime now = LocalDateTime.now();
+        Optional<Participation> participation = participationRepository.findByGroupBuyIdAndAccountId(groupBuyId, accountId);
+        if (participation.isPresent()) {
+            Participation p = participation.get();
+            boolean seated = p.getStatus() == ParticipationStatus.SEATED;
+            return new PositionResponse(p.getId(), queueNo, 0, p.getStatus(), 0,
+                    seated ? p.getPayDeadline() : null, seated && !pgHealthMonitor.isAvailable(),
+                    groupBuy.statusAt(now), groupBuy.getRemainingSeats(), now);
+        }
+        // 행이 아직 없다: 대기 중이거나, 자리를 받았고 입장 워커가 확정하는 중(앞 대기자가 없다)
+        Long ahead = waitingQueueRepository.waitingRank(groupBuyId, accountId);
+        return new PositionResponse(null, queueNo, ahead == null ? 0 : ahead, ParticipationStatus.WAITING, -1, null, false,
+                groupBuy.statusAt(now), groupBuy.getRemainingSeats(), now);
     }
 
     // 대기 나가기 (U-08): 대기 중일 때만. 자리를 확보했으면 결제 포기(U-10)를 써야 한다.
@@ -96,5 +124,68 @@ public class ParticipationService {
             throw new BusinessException(ParticipationErrorCode.NOT_IN_QUEUE);
         }
         waitingQueueRepository.remove(groupBuyId, accountId);
+    }
+
+    // 자리 반납: 포기·만료·결제 실패·취소가 모두 이 메서드로 온다 (R1).
+    // 1) 참여 상태를 조건부로 바꾸고(이미 바뀌었으면 아무것도 안 함) DB 자리를 +1 → 2) 같은 트랜잭션이 끝난 뒤
+    // Redis 자리는 카운터가 아니라 맨 앞 대기자에게 넘기고(admitNext) → 3) 입장 워커가 그 사람의 참여를 확정한다.
+    // 반환: 이번 호출이 반납했으면 true
+    public boolean releaseSeat(Long participationId, Collection<ParticipationStatus> from, ParticipationStatus to) {
+        Long groupBuyId = transactionTemplate.execute(tx -> {
+            Optional<Long> gb = participationRepository.findGroupBuyId(participationId);
+            if (gb.isEmpty() || participationRepository.transition(participationId, from, to, LocalDateTime.now()) == 0) {
+                return null;
+            }
+            groupBuyRepository.increaseSeat(gb.get());
+            return gb.get();
+        });
+        if (groupBuyId == null) {
+            return false;
+        }
+        try {
+            waitingQueueRepository.admitNext(groupBuyId);
+            admissionWorker.admitPending(groupBuyId);
+        } catch (DataAccessException e) {
+            // DB는 이미 반납됐다. Redis가 돌아온 뒤 대사(SeatReconciler, 구현 전)가 맞춘다.
+            log.error("자리 반납 뒤 Redis 처리 실패: 공구 {}, 참여 {}", groupBuyId, participationId, e);
+        }
+        return true;
+    }
+
+    public boolean releaseSeat(Long participationId, ParticipationStatus from, ParticipationStatus to) {
+        return releaseSeat(participationId, EnumSet.of(from), to);
+    }
+
+    public List<ParticipationDetailResponse> getMyParticipations(Long accountId) {
+        LocalDateTime now = LocalDateTime.now();
+        return participationRepository.findByAccountIdOrderByIdDesc(accountId).stream()
+                .map(p -> toDetail(p, now)).toList();
+    }
+
+    public ParticipationDetailResponse getParticipation(Long accountId, Long participationId) {
+        Participation p = participationRepository.findWithGroupBuyByIdAndAccountId(participationId, accountId)
+                .orElseThrow(() -> new BusinessException(ParticipationErrorCode.PARTICIPATION_NOT_FOUND));
+        return toDetail(p, LocalDateTime.now());
+    }
+
+    private ParticipationDetailResponse toDetail(Participation p, LocalDateTime now) {
+        GroupBuy g = p.getGroupBuy();
+        Long order = p.getConfirmedAt() == null ? null
+                : participationRepository.countByGroupBuyIdAndStatusInAndConfirmedAtLessThanEqual(g.getId(),
+                        EnumSet.of(ParticipationStatus.PAYMENT_PENDING, ParticipationStatus.CONFIRMED), p.getConfirmedAt());
+        boolean canCancel = p.getStatus() == ParticipationStatus.PAYMENT_PENDING && g.isOpen(now);
+        return new ParticipationDetailResponse(p.getId(), g.getId(), g.getName(), g.statusAt(now), p.getStatus(),
+                p.isRefunded(), p.getQueueNo(), order, g.getCapacity(), p.getAmount(), p.getMethodCode(),
+                p.getMethodCode() == null ? null : paymentMethodRegistry.get(p.getMethodCode()).name(),
+                readValues(p.getInputValues()), p.getStatus() == ParticipationStatus.SEATED ? p.getPayDeadline() : null,
+                canCancel, p.getUpdatedAt());
+    }
+
+    private Map<String, String> readValues(String json) {
+        try {
+            return json == null ? Map.of() : JSON.readValue(json, new TypeReference<>() { });
+        } catch (Exception e) {
+            return Map.of();
+        }
     }
 }

@@ -15,4 +15,9 @@ public class GeneralItem extends BaseItemType {
     public String code() {
         return "GENERAL";
     }
+
+    @Override
+    public String name() {
+        return "일반 물품";
+    }
 }

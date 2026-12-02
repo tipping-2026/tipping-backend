@@ -12,6 +12,8 @@ import com.tipping.participation.entity.Participation;
 import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -67,6 +69,12 @@ public class GroupBuy extends BaseTimeEntity {
     @Column(nullable = false)
     private LocalDateTime closeAt;
 
+    // 마감 처리(ClosingScheduler)가 정하는 값. closingResult: 성사/무산 판정, closedAt: 일괄 처리가 끝난 시각
+    @Enumerated(EnumType.STRING)
+    private GroupBuyStatus closingResult;
+
+    private LocalDateTime closedAt;
+
     // 참여는 공구의 부분(Aggregation): 공구가 만들고 공구와 함께 없어진다.
     @OneToMany(mappedBy = "groupBuy", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<Participation> participations = new ArrayList<>();
@@ -96,7 +104,7 @@ public class GroupBuy extends BaseTimeEntity {
         return g;
     }
 
-    // 마감 뒤 성사·무산은 마감 일괄 처리(이번 범위 밖)가 정하므로 지금은 CLOSING으로 둔다
+    // 마감 시각이 지나면 일괄 처리가 끝날 때까지 CLOSING, 끝나면 판정(성사·무산)이 상태다
     public GroupBuyStatus statusAt(LocalDateTime now) {
         if (now.isBefore(openAt)) {
             return GroupBuyStatus.SCHEDULED;
@@ -104,7 +112,17 @@ public class GroupBuy extends BaseTimeEntity {
         if (now.isBefore(closeAt)) {
             return GroupBuyStatus.OPEN;
         }
-        return GroupBuyStatus.CLOSING;
+        return closedAt == null ? GroupBuyStatus.CLOSING : closingResult;
+    }
+
+    // 마감 처리 시작: 성사·무산을 정한다
+    public void startClosing(boolean succeeded) {
+        this.closingResult = succeeded ? GroupBuyStatus.SUCCEEDED : GroupBuyStatus.FAILED;
+    }
+
+    // 모든 확정·환불 작업이 끝났다
+    public void finishClosing(LocalDateTime now) {
+        this.closedAt = now;
     }
 
     public boolean isOpen(LocalDateTime now) {

@@ -19,3 +19,7 @@ spring:
 jwt:
   secret: test-only-secret-key-0123456789-0123456789
   access-token-validity-seconds: 3600
+
+tipping:
+  scheduling:
+    enabled: false   # 스케줄러는 테스트가 직접 부른다

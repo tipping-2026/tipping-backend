@@ -2,36 +2,51 @@ package com.tipping.participation.repository;
 
 import com.tipping.participation.dto.EnqueueResult;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Repository;
 
 // Redis 대기열 (QA-2 C). 순번 폭주를 DB에서 떼어 낸다.
+// 키: queue(줄에 선 모두, 점수=순번) / waiting(자리를 못 받은 대기자) / seats(남은 자리) /
+//     admitted(반납된 자리를 받아 DB 확정을 기다리는 사람) / admit-pending(admitted가 있는 공구 집합)
 @Repository
 public class WaitingQueueRepository {
 
+    private static final String PENDING_SET = "groupbuy:admit-pending";
+
     private final StringRedisTemplate redis;
     private final DefaultRedisScript<List> enqueueScript;
+    private final DefaultRedisScript<Long> admitNextScript;
+    private final DefaultRedisScript<Long> popAdmittedScript;
 
     public WaitingQueueRepository(StringRedisTemplate redis) {
         this.redis = redis;
         this.enqueueScript = new DefaultRedisScript<>();
         this.enqueueScript.setLocation(new ClassPathResource("scripts/enqueue.lua"));
         this.enqueueScript.setResultType(List.class);
+        this.admitNextScript = new DefaultRedisScript<>();
+        this.admitNextScript.setLocation(new ClassPathResource("scripts/admitNext.lua"));
+        this.admitNextScript.setResultType(Long.class);
+        this.popAdmittedScript = new DefaultRedisScript<>();
+        this.popAdmittedScript.setLocation(new ClassPathResource("scripts/popAdmitted.lua"));
+        this.popAdmittedScript.setResultType(Long.class);
     }
 
     // Lua 한 번: 자리 키가 없으면 capacity로 채움 → ZADD NX(계정당 1건) → 순번, 남은 자리 > 0이면 차감
+    // 자리를 못 받으면 대기자 줄(waiting)에도 넣는다
     public EnqueueResult enqueue(Long groupBuyId, Long accountId, int capacity) {
         List<?> r = redis.execute(enqueueScript,
-                List.of(queueKey(groupBuyId), seqKey(groupBuyId), seatsKey(groupBuyId)),
+                List.of(queueKey(groupBuyId), seqKey(groupBuyId), seatsKey(groupBuyId), waitingKey(groupBuyId)),
                 String.valueOf(accountId), String.valueOf(capacity));
         return new EnqueueResult(toLong(r.get(0)), toLong(r.get(1)) == 1, toLong(r.get(2)) == 1);
     }
 
-    // 내 앞에 있는 사람 수(0부터). 줄에 없으면 null
-    public Long rank(Long groupBuyId, Long accountId) {
-        return redis.opsForZSet().rank(queueKey(groupBuyId), String.valueOf(accountId));
+    // 내 앞에 있는 대기자 수(0부터). 대기자 줄에 없으면 null
+    public Long waitingRank(Long groupBuyId, Long accountId) {
+        return redis.opsForZSet().rank(waitingKey(groupBuyId), String.valueOf(accountId));
     }
 
     // 내 순번. 줄에 없으면 null (구현 중 찾은 빈칸 → 다이어그램에 반영)
@@ -42,6 +57,7 @@ public class WaitingQueueRepository {
 
     public void remove(Long groupBuyId, Long accountId) {
         redis.opsForZSet().remove(queueKey(groupBuyId), String.valueOf(accountId));
+        redis.opsForZSet().remove(waitingKey(groupBuyId), String.valueOf(accountId));
     }
 
     // DB 확정이 실패했을 때 Redis 자리를 되돌린다 (R1)
@@ -49,8 +65,42 @@ public class WaitingQueueRepository {
         redis.opsForValue().increment(seatsKey(groupBuyId));
     }
 
+    // 반납된 자리를 맨 앞 대기자에게 넘긴다. 받은 사람은 admitted 목록에 들어가고 입장 워커가 DB 확정을 한다.
+    // 대기자가 없으면 남은 자리가 1 오르고 null을 돌려준다.
+    public Long admitNext(Long groupBuyId) {
+        return redis.execute(admitNextScript,
+                List.of(waitingKey(groupBuyId), seatsKey(groupBuyId), admittedKey(groupBuyId), PENDING_SET),
+                String.valueOf(groupBuyId));
+    }
+
+    // 자리를 받고 DB 확정을 기다리는 사람 하나. 없으면 null
+    public Long popAdmitted(Long groupBuyId) {
+        return redis.execute(popAdmittedScript, List.of(admittedKey(groupBuyId), PENDING_SET),
+                String.valueOf(groupBuyId));
+    }
+
+    // DB 확정이 일시 실패하면 맨 앞에 되돌려 다음 주기에 다시 한다
+    public void pushBackAdmitted(Long groupBuyId, Long accountId) {
+        redis.opsForList().leftPush(admittedKey(groupBuyId), String.valueOf(accountId));
+        redis.opsForSet().add(PENDING_SET, String.valueOf(groupBuyId));
+    }
+
+    // 자리를 받았는데 DB 확정을 못 하게 된 사람이 있는 공구들
+    public Set<Long> groupBuysWithAdmitted() {
+        Set<String> ids = redis.opsForSet().members(PENDING_SET);
+        return ids == null ? Set.of() : ids.stream().map(Long::valueOf).collect(Collectors.toSet());
+    }
+
     private static String queueKey(Long id) {
         return "groupbuy:" + id + ":queue";
+    }
+
+    private static String waitingKey(Long id) {
+        return "groupbuy:" + id + ":waiting";
+    }
+
+    private static String admittedKey(Long id) {
+        return "groupbuy:" + id + ":admitted";
     }
 
     private static String seqKey(Long id) {

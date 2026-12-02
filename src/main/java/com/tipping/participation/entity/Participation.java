@@ -56,6 +56,26 @@ public class Participation extends BaseTimeEntity {
 
     private LocalDateTime payDeadline;
 
+    // 결제를 시작할 때 정해지는 값 (U-09). 금액은 그때의 공구 가격이다.
+    private String methodCode;
+
+    @Column(length = 2000)
+    private String inputValues;
+
+    private Long amount;
+
+    // 이번 보류의 멱등 키. 확정·해제 작업이 이 키로 보류를 가리킨다
+    private String holdKey;
+
+    private String pgTxId;
+
+    // 결제 보류 성공(참여 확정) 시각. "N명 중 K번째"를 센다
+    private LocalDateTime confirmedAt;
+
+    // 마감 때 목표 미달로 보류가 풀린 참여
+    @Column(nullable = false)
+    private boolean refunded;
+
     @OneToOne(mappedBy = "participation", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private FollowUpRecord followUpRecord;
 
@@ -72,6 +92,18 @@ public class Participation extends BaseTimeEntity {
         this.status = ParticipationStatus.SEATED;
         this.seatedAt = now;
         this.payDeadline = now.plusMinutes(PAY_MINUTES);
+    }
+
+    // 결제 요청(U-09): 수단·참여자 입력·금액을 정한다
+    public void startPayment(String methodCode, String inputValues, long amount) {
+        this.methodCode = methodCode;
+        this.inputValues = inputValues;
+        this.amount = amount;
+    }
+
+    // 이번 보류의 멱등 키 (확정·해제 작업이 이 키로 보류를 가리킨다)
+    public void assignHoldKey(String holdKey) {
+        this.holdKey = holdKey;
     }
 
     public void leave() {

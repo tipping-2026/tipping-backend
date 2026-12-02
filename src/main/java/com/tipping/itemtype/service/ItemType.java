@@ -10,9 +10,16 @@ public interface ItemType {
 
     String code();
 
+    // 화면에 보이는 이름 (GET /api/item-types)
+    String name();
+
     List<InputField> inputFields();
 
+    // 관리자가 등록할 때 넣는 항목(inputBy ADMIN)을 검사한다
     void validateInput(Map<String, String> values);
+
+    // 참여자가 결제할 때 넣는 항목(inputBy PARTICIPANT)을 검사한다 (U-09)
+    void validateParticipantInput(Map<String, String> values);
 
     void afterConfirm(Participation participation);
 }

@@ -22,6 +22,10 @@ spring:
     redis:
       host: localhost
       port: 6380
+  task:
+    scheduling:
+      pool:
+        size: 4   # PaymentJobWorker 2개 + 만료·마감·입장·헬스 체크가 서로 막지 않게 2개 이상 (QA-3)
 
 # 로컬 개발용 placeholder. 배포 때는 환경변수 JWT_SECRET으로 바꾼다.
 jwt:
@@ -32,3 +36,14 @@ springdoc:
   swagger-ui:
     path: /swagger-ui.html
     operations-sorter: method
+
+# 결제대행사(PG) 연결. 값 이름과 뜻은 docs/pg-contract.md 2절. 비밀값은 환경변수로 바꾼다.
+tipping:
+  scheduling:
+    enabled: true
+  pg:
+    internal-url: ${PG_INTERNAL_URL:http://localhost:8090}
+    public-url: ${PG_PUBLIC_URL:http://localhost:8090}
+    callback-url: ${TIPPING_CALLBACK_URL:http://localhost:8080/api/pg/callback}
+    front-return-url: ${FRONT_RETURN_URL:http://localhost:5173/payments/return}
+    shared-secret: ${PG_SHARED_SECRET:local-pg-shared-secret-change-me}

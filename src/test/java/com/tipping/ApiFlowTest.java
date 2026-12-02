@@ -8,10 +8,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tipping.auth.repository.AccountRepository;
-import com.tipping.auth.repository.NotificationRepository;
 import com.tipping.groupbuy.repository.GroupBuyRepository;
-import com.tipping.participation.repository.FollowUpRecordRepository;
-import com.tipping.participation.repository.ParticipationRepository;
+import com.tipping.support.TestDataCleaner;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -31,20 +29,12 @@ class ApiFlowTest {
     @Autowired ObjectMapper om;
     @Autowired AccountRepository accountRepository;
     @Autowired GroupBuyRepository groupBuyRepository;
-    @Autowired ParticipationRepository participationRepository;
-    @Autowired FollowUpRecordRepository followUpRecordRepository;
-    @Autowired NotificationRepository notificationRepository;
+    @Autowired TestDataCleaner cleaner;
     @Autowired StringRedisTemplate redis;
 
     @BeforeEach
     void clean() {
-        // FK 순서: follow_up_record → participation → notification → group_buy → account
-        followUpRecordRepository.deleteAll();
-        participationRepository.deleteAll();
-        notificationRepository.deleteAll();
-        groupBuyRepository.deleteAll();
-        accountRepository.deleteAll();
-        redis.getConnectionFactory().getConnection().serverCommands().flushDb();
+        cleaner.clean();
     }
 
     private String token(String email) throws Exception {

@@ -10,6 +10,8 @@ import com.tipping.groupbuy.entity.GroupBuy;
 import com.tipping.groupbuy.entity.GroupBuyStatus;
 import com.tipping.groupbuy.repository.GroupBuyRepository;
 import com.tipping.itemtype.service.ItemTypeRegistry;
+import com.tipping.participation.entity.Participation;
+import com.tipping.participation.repository.ParticipationRepository;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +27,7 @@ public class GroupBuyService {
 
     private final ItemTypeRegistry itemTypeRegistry;
     private final GroupBuyRepository groupBuyRepository;
+    private final ParticipationRepository participationRepository;
 
     // 등록: GroupBuy.create 규칙 검사 → 종류별 입력 검사(골격) → 저장
     @Transactional
@@ -49,9 +52,17 @@ public class GroupBuyService {
                 itemTypeRegistry.get(g.getItemTypeCode()).inputFields(), g.getRemainingSeats(), now);
     }
 
+    // 결제 확정 뒤 물품 종류별 후처리(한 번만, 실패해도 결제 확정은 유지). 결제 도메인이 부른다.
+    @Transactional
+    public void confirmFollowUp(Long participationId) {
+        Participation participation = participationRepository.findWithGroupBuyById(participationId).orElseThrow();
+        itemTypeRegistry.get(participation.getGroupBuy().getItemTypeCode()).afterConfirm(participation);
+    }
+
     private GroupBuySummaryResponse summary(GroupBuy g, LocalDateTime now) {
         return new GroupBuySummaryResponse(g.getId(), g.getName(), g.getPrice(), g.getCapacity() - g.getRemainingSeats(),
-                g.getTargetCount(), g.getCapacity(), g.getOpenAt(), g.statusAt(now));
+                g.getTargetCount(), g.getCapacity(), g.getOpenAt(), g.statusAt(now), g.getItemTypeCode(),
+                itemTypeRegistry.get(g.getItemTypeCode()).name(), g.getCloseAt());
     }
 
     private Map<String, String> readValues(String json) {
