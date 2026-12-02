@@ -43,6 +43,9 @@ tipping:
     enabled: true
   # 대기열 구현: redis(기본, QA-2 C안) / db(A안, 비교 측정용)
   queue: ${TIPPING_QUEUE:redis}
+  # 행사 티켓 입장 코드 HMAC 키. JWT 비밀과 따로 둔다. 개발용 기본값뿐이니 배포 때 TICKET_SECRET으로 바꾼다
+  ticket:
+    secret: ${TICKET_SECRET:dev-only-ticket-secret-change-me}
   pg:
     internal-url: ${PG_INTERNAL_URL:http://localhost:8090}
     public-url: ${PG_PUBLIC_URL:http://localhost:8090}

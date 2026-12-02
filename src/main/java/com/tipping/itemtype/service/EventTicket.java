@@ -28,7 +28,7 @@ public class EventTicket extends BaseItemType {
     private final String secret;
 
     public EventTicket(FollowUpRecordRepository followUpRecordRepository, NotificationService notificationService,
-                       @Value("${jwt.secret}") String secret) {
+                       @Value("${tipping.ticket.secret:dev-only-ticket-secret-change-me}") String secret) {
         super(followUpRecordRepository);
         this.notificationService = notificationService;
         this.secret = secret;
