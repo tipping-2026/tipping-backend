@@ -1,0 +1,34 @@
+spring:
+  application:
+    name: tipping
+  datasource:
+    url: jdbc:mysql://localhost:3307/tipping?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+    username: root
+    password: ${MYSQL_ROOT_PASSWORD:local-root-pw}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    defer-datasource-initialization: true
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: Asia/Seoul
+  sql:
+    init:
+      mode: always
+      encoding: UTF-8
+  data:
+    redis:
+      host: localhost
+      port: 6380
+
+# 로컬 개발용 placeholder. 배포 때는 환경변수 JWT_SECRET으로 바꾼다.
+jwt:
+  secret: ${JWT_SECRET:local-dev-only-secret-key-change-me-0123456789}
+  access-token-validity-seconds: 3600
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method

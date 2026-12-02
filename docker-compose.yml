@@ -1,0 +1,19 @@
+# 로컬 개발용 MySQL + Redis. 비밀번호는 로컬 전용 placeholder이며 환경변수로 바꿀 수 있다.
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: tipping-mysql
+    ports:
+      - "3307:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-local-root-pw}
+      MYSQL_DATABASE: tipping
+      TZ: Asia/Seoul
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - ./docker/mysql-init:/docker-entrypoint-initdb.d
+  redis:
+    image: redis:7.4
+    container_name: tipping-redis
+    ports:
+      - "6380:6379"
