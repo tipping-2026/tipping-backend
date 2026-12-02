@@ -418,13 +418,13 @@
 
 | ID | 메서드·경로 | 상태 |
 | --- | --- | --- |
-| A-01 | `GET /api/admin/group-buys?status=` | ⬜ |
-| A-04, A-05 | `GET /api/admin/group-buys/{groupBuyId}/status` | ⬜ |
-| A-04 | `GET /api/admin/group-buys/{groupBuyId}/participants` | ⬜ |
-| A-06 | `GET /api/admin/payments?keyword=` | ⬜ |
+| A-01 | `GET /api/admin/group-buys?status=` | ✅ |
+| A-04, A-05 | `GET /api/admin/group-buys/{groupBuyId}/status` | ✅ |
+| A-04 | `GET /api/admin/group-buys/{groupBuyId}/participants` | ✅ |
+| A-06 | `GET /api/admin/payments?keyword=` | ✅ |
 | A-02 | `POST /api/admin/group-buys` | ✅ (5절) |
 
-### GET /api/admin/group-buys?status= ⬜ (A-01 공구 관리 목록)
+### GET /api/admin/group-buys?status= ✅ (A-01 공구 관리 목록)
 
 5절 목록(`GET /api/group-buys`)과 같은 요소 모양에 `result`를 더한다. `status`는 모든 값을 쓴다(`SCHEDULED`/`OPEN`/`CLOSING`/`SUCCEEDED`/`FAILED`).
 
@@ -436,7 +436,7 @@
 
 - `result`: `null`(진행 중) / `SUCCEEDED` / `FAILED`.
 
-### GET /api/admin/group-buys/{groupBuyId}/status ⬜ (A-04 모집 중 · A-05 마감 후)
+### GET /api/admin/group-buys/{groupBuyId}/status ✅ (A-04 모집 중 · A-05 마감 후)
 
 ```json
 { "data": {
@@ -444,13 +444,14 @@
   "joined": 32, "remaining": 18, "waiting": 140,
   "result": null,
   "closingDone": 20, "closingLeft": 12, "closingRetrying": 3,
+  "closingUpdatedAt": "2026-12-20T23:59:28",
   "serverTime": "2026-12-20T23:59:30"
 } }
 ```
 
-- `closing*`: 마감 일괄 처리(성사면 확정, 무산이면 해제) 진행 건수 — 완료 / 남음 / 재시도 중. 처리가 끊겼다 이어지는 것이 여기서 보인다(QA-3 증거). 마감 전에는 모두 `0`. 마감 화면은 3~5초 폴링.
+- `closing*`: 마감 일괄 처리(성사면 확정, 무산이면 해제) 진행 건수 — 완료(SUCCESS·FAIL) / 남음(아직 안 보냄) / 재시도 중(시도했으나 끝나지 않음: 보내는 중·결과 모름·재시도 대기). `closingUpdatedAt`은 이 작업들이 마지막으로 바뀐 시각이다(처리가 끊겼는지 볼 때 쓴다). 마감 판정 전에는 모두 0·null. 처리가 끊겼다 이어지는 것이 여기서 보인다(QA-3 증거). 마감 전에는 모두 `0`. 마감 화면은 3~5초 폴링.
 
-### GET /api/admin/group-buys/{groupBuyId}/participants ⬜ (A-04 참여자 명단)
+### GET /api/admin/group-buys/{groupBuyId}/participants ✅ (A-04 참여자 명단)
 
 ```json
 { "data": [ { "participationId": 17, "name": "김재학", "status": "PAYMENT_PENDING",
@@ -459,7 +460,7 @@
 
 - 자리를 확보한 참여만 나온다(대기자는 `waiting` 숫자로만). 입력 항목별 집계(사이즈별 수량)는 프론트가 `inputValues`로 센다.
 
-### GET /api/admin/payments?keyword= ⬜ (A-06 결제 기록 조회)
+### GET /api/admin/payments?keyword= ✅ (A-06 결제 기록 조회)
 
 `keyword`는 이름 또는 이메일의 일부(필수, 2자 이상). 사람 → 시간순.
 
@@ -471,7 +472,7 @@
 } ] }
 ```
 
-- `jobType`: `HOLD`(보류) / `CAPTURE`(확정) / `RELEASE`(해제). `result`: `PENDING` / `SENT` / `SUCCESS` / `FAIL` / `UNKNOWN`. `pgMessage`: 결제대행사 응답 문구·`failCode`.
+- `jobType`: `HOLD`(보류) / `CAPTURE`(확정) / `RELEASE`(해제). `result`: `PENDING` / `SENT` / `SUCCESS` / `FAIL` / `UNKNOWN`. `pgMessage`: 결제대행사 응답 문구(없으면 `failCode`). 구현에서 더한 필드: `updatedAt`(결과가 마지막으로 바뀐 시각), `attempts`(보낸 횟수), `failCode`. 최대 500건.
 
 ## 12. 실시간 알림 SSE `push` (선택 개선)
 
@@ -525,10 +526,10 @@
 | U-14 | POST | `/api/me/notifications/{id}/read` | USER | ⬜ |
 | U-14 | POST | `/api/me/notifications/read-all` | USER | ⬜ |
 | — | GET | `/api/sse/subscribe?token=` | USER | ⬜ |
-| A-01 | GET | `/api/admin/group-buys` | ADMIN | ⬜ |
-| A-04·A-05 | GET | `/api/admin/group-buys/{id}/status` | ADMIN | ⬜ |
-| A-04 | GET | `/api/admin/group-buys/{id}/participants` | ADMIN | ⬜ |
-| A-06 | GET | `/api/admin/payments?keyword=` | ADMIN | ⬜ |
+| A-01 | GET | `/api/admin/group-buys` | ADMIN | ✅ |
+| A-04·A-05 | GET | `/api/admin/group-buys/{id}/status` | ADMIN | ✅ |
+| A-04 | GET | `/api/admin/group-buys/{id}/participants` | ADMIN | ✅ |
+| A-06 | GET | `/api/admin/payments?keyword=` | ADMIN | ✅ |
 
 ## 14. 보안 설정 메모 (백엔드)
 

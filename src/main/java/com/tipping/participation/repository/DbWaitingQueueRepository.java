@@ -87,6 +87,13 @@ public class DbWaitingQueueRepository implements WaitingQueueRepository {
     }
 
     @Override
+    public long waitingCount(Long groupBuyId) {
+        Long n = jdbc.queryForObject("SELECT COUNT(*) FROM waiting_queue WHERE group_buy_id = ? AND status = 'WAITING'",
+                Long.class, groupBuyId);
+        return n == null ? 0 : n;
+    }
+
+    @Override
     public Long findQueueNo(Long groupBuyId, Long accountId) {
         List<Long> ids = jdbc.queryForList("SELECT id FROM waiting_queue WHERE group_buy_id = ? AND account_id = ?",
                 Long.class, groupBuyId, accountId);

@@ -55,6 +55,12 @@ public class RedisWaitingQueueRepository implements WaitingQueueRepository {
 
     // 내 순번. 줄에 없으면 null (구현 중 찾은 빈칸 → 다이어그램에 반영)
     @Override
+    public long waitingCount(Long groupBuyId) {
+        Long size = redis.opsForZSet().size(waitingKey(groupBuyId));
+        return size == null ? 0 : size;
+    }
+
+    @Override
     public Long findQueueNo(Long groupBuyId, Long accountId) {
         Double score = redis.opsForZSet().score(queueKey(groupBuyId), String.valueOf(accountId));
         return score == null ? null : score.longValue();

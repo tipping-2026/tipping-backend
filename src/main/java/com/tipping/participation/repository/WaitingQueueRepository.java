@@ -14,6 +14,9 @@ public interface WaitingQueueRepository {
     // 내 앞에 있는 대기자 수(0부터). 자리를 못 받은 대기자가 아니면 null
     Long waitingRank(Long groupBuyId, Long accountId);
 
+    // 자리를 못 받은 대기자 수 (관리자 현황 A-04)
+    long waitingCount(Long groupBuyId);
+
     // 내 순번. 줄에 없으면 null
     Long findQueueNo(Long groupBuyId, Long accountId);
 
