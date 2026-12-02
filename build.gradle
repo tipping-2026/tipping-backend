@@ -43,6 +43,16 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+// 측정용 토큰 파일 만들기: JWT_SECRET(필수에 가까움)과 JWT_ACCESS_TOKEN_SECONDS를 앱과 같게 준다. loadtest/README.md 참고
+tasks.register('generateTokens', JavaExec) {
+    group = 'loadtest'
+    description = '계정 id 범위의 JWT를 파일로 만든다: -Pfrom=1001 -Pto=3000 -Pout=loadtest/tokens.txt'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.tipping.loadtest.TokenGenerator'
+    args = [project.findProperty('from') ?: '1001', project.findProperty('to') ?: '3000',
+            project.findProperty('out') ?: 'loadtest/tokens.txt']
+}
+
 tasks.named('test') {
     useJUnitPlatform()
 }

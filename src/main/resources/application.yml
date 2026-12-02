@@ -5,6 +5,8 @@ spring:
     url: jdbc:mysql://localhost:3307/tipping?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
     username: root
     password: ${MYSQL_ROOT_PASSWORD:local-root-pw}
+    hikari:
+      maximum-pool-size: 20   # 명시한다: 대기열 두 구현(Redis·DB)을 같은 조건에서 비교 (QA-2)
   jpa:
     hibernate:
       ddl-auto: update
@@ -30,7 +32,8 @@ spring:
 # 로컬 개발용 placeholder. 배포 때는 환경변수 JWT_SECRET으로 바꾼다.
 jwt:
   secret: ${JWT_SECRET:local-dev-only-secret-key-change-me-0123456789}
-  access-token-validity-seconds: 3600
+  # 측정 때 토큰이 끊기지 않게 환경변수로 늘린다 (loadtest/README.md)
+  access-token-validity-seconds: ${JWT_ACCESS_TOKEN_SECONDS:3600}
 
 springdoc:
   swagger-ui:

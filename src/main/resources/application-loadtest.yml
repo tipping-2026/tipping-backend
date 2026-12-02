@@ -1,0 +1,8 @@
+# 측정 프로파일 (SPRING_PROFILES_ACTIVE=loadtest): 로그가 응답 시간을 흔들지 않게 낮춘다.
+logging:
+  level:
+    root: WARN
+    com.tipping: WARN
+spring:
+  jpa:
+    show-sql: false

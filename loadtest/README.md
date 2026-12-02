@@ -1,0 +1,126 @@
+# 측정 준비물 (QA-2 대기열 비교: Redis C안 vs DB A안)
+
+같은 앱을 `TIPPING_QUEUE=redis`(기본)와 `TIPPING_QUEUE=db`로 각각 띄워 같은 시나리오(S1a, S1b, S3)를 재고 비교한다.
+측정은 사용자가 정한 클라우드 배치(앱 서버 1대 + MySQL·Redis, k6는 별도 인스턴스, 같은 리전)에서 한다.
+이 폴더의 스크립트는 노트북에서 한 번 끝까지 돌려 동작을 확인했다(숫자는 비교용이 아니다).
+
+## 구성
+
+| 경로 | 역할 |
+| --- | --- |
+| `sql/seed-accounts.sql`, `scripts/seed-accounts.sh` | 계정 시드. 기본 2,000개(id 1001~3000), 비밀번호 `password1!` |
+| `sql/new-group-buy.sql`, `scripts/new-group-buy.sh` | 회차마다 **새 공구**를 만들고 id를 출력(키·행이 겹치지 않는다) |
+| `scripts/reset.sh` | 이름이 `[loadtest]`로 시작하는 공구와 그 데이터, DB 대기열 고아 행, (선택) Redis 키 삭제 |
+| `sql/verify.sql`, `scripts/verify.sh` | 측정 뒤 정확성 확인(정원 초과 0, 순번 중복 0) |
+| `k6/warmup.js`, `s1a.js`, `s1b.js`, `s3.js`, `lib.js` | k6 시나리오 |
+| `../src/main/java/com/tipping/loadtest/TokenGenerator.java`, Gradle `generateTokens` | 토큰 파일 생성 |
+| `../src/main/resources/application-loadtest.yml` | 측정 프로파일(로그 레벨 WARN) |
+
+## 1. 앱 설정 (두 구현 공통 조건)
+
+- Hikari `maximum-pool-size: 20`을 `application.yml`에 명시했다(두 구현 같다).
+- 환경변수:
+
+| 환경변수 | 값 | 뜻 |
+| --- | --- | --- |
+| `SPRING_PROFILES_ACTIVE` | `loadtest` | 로그를 낮춘다 |
+| `TIPPING_QUEUE` | `redis` 또는 `db` | 대기열 구현. 회차마다 하나만 |
+| `JWT_SECRET` | 앱과 토큰 생성이 같은 값 | |
+| `JWT_ACCESS_TOKEN_SECONDS` | 예 `86400` | 측정 중 토큰이 만료되지 않게 늘린다(기본 3600) |
+| `MYSQL_ROOT_PASSWORD`, `SPRING_DATASOURCE_URL`, `SPRING_DATA_REDIS_HOST` | 환경에 맞게 | 접속 정보 |
+
+- Redis는 `appendonly yes`, `appendfsync everysec`(두 구현 모두 켜 둔 채로 비교한다. `deploy/docker-compose.yml`이 그렇게 띄운다).
+- DB 대기열(`db`)은 시작할 때 `waiting_queue`, `queue_seat` 테이블을 스스로 만든다.
+
+## 2. 준비 (한 번)
+
+```bash
+# 접속 환경변수 (스크립트 공통). 개발 DB(localhost:3307)는 스크립트가 거부한다.
+export DB_HOST=<측정 DB 호스트> DB_PORT=3306 DB_NAME=tipping DB_USER=root MYSQL_PWD=<비밀번호>
+
+# 1) 앱을 한 번 띄워 테이블을 만든 뒤 계정 시드
+loadtest/scripts/seed-accounts.sh              # 2,000개 (개수·시작 id: seed-accounts.sh 20000 1001)
+
+# 2) 토큰 파일 (앱과 같은 JWT_SECRET, 유효기간)
+export JWT_SECRET=<앱과 같은 값> JWT_ACCESS_TOKEN_SECONDS=86400
+./gradlew generateTokens -Pfrom=1001 -Pto=3000 -Pout=loadtest/tokens.txt
+# 앱 서버에 gradle이 없으면: 이 저장소에서 만들어 k6 인스턴스로 복사한다 (tokens.txt는 .gitignore)
+```
+
+## 3. 회차 절차 (구현 × 시나리오마다 반복)
+
+```bash
+# 0) 앱을 해당 구현으로 재시작: TIPPING_QUEUE=redis|db, SPRING_PROFILES_ACTIVE=loadtest
+# 1) 새 공구 두 개: 워밍업용, 측정용 (정원 1,000, 목표 500 예시)
+WARM=$(loadtest/scripts/new-group-buy.sh 1000 500 "[loadtest] warmup")
+GB=$(loadtest/scripts/new-group-buy.sh 1000 500 "[loadtest] S1a redis")
+
+# 2) 워밍업 1회 (다른 공구). 결과는 버린다
+k6 run -e BASE_URL=http://<앱>:8080 -e GROUP_BUY_ID=$WARM -e TOKENS_FILE=loadtest/tokens.txt loadtest/k6/warmup.js
+
+# 3) 측정 (결과 JSON 저장)
+k6 run -e BASE_URL=http://<앱>:8080 -e GROUP_BUY_ID=$GB -e TOKENS_FILE=loadtest/tokens.txt \
+  --summary-export=loadtest/results/s1a-redis.json loadtest/k6/s1a.js
+
+# 4) 정확성 확인 + 로그/CPU 기록
+loadtest/scripts/verify.sh $GB
+```
+
+- 시나리오마다 새 공구를 만든다. 같은 공구로 두 번 재면 이미 줄 선 계정이라 첫 참여 경로가 아니다.
+- 구현이 바뀌면 앱을 재시작한다(`tipping.queue`는 시작할 때 고른다).
+- **통제 항목 기록**: 앱 서버 CPU 사용률(top/vmstat/CloudWatch), MySQL·Redis 설정(AOF `everysec`), Hikari 20, 워밍업 실행 여부, 토큰 유효기간, 커밋 해시(`git rev-parse HEAD`), `http_req_failed` 0 확인.
+
+## 4. 시나리오
+
+모두 **열린 모델**(`constant-arrival-rate`, `ramping-arrival-rate`)이라 서버가 느려져도 도착 속도가 줄지 않는다.
+각 요청은 `POST /api/group-buys/{id}/participations`이고 check는 `status == 200`이며 응답 `data.queueNo`가 있어야 통과한다.
+`http_req_failed`와 `checks` 임계값이 어기면 k6가 실패로 끝난다.
+
+| 시나리오 | 파일 | 부하 | 의미 |
+| --- | --- | --- | --- |
+| S1a | `s1a.js` | 초당 200 × 10초 = 2,000건 | 계정 2,000개가 한 번씩 첫 참여 |
+| S1b | `s1b.js` | 초당 600 × 10초 = 6,000건 | 같은 계정이 평균 3번씩 누른다(다시 누르기 = 멱등 경로 포함) |
+| S3 | `s3.js` | 100/s부터 100씩 10초 간격으로 올림(최대 30계단) | 한계점 찾기 |
+
+- `RATE`, `DURATION`(S1), `START_RATE`, `STEP_RATE`, `STEPS`, `STEP_SECONDS`, `P99_MS`(S3)는 `-e`로 바꿀 수 있다.
+- **S3 멈춤 조건**: 계단마다 요청에 `step` 태그를 달고, 계단별 `p(99) < 500ms`와 `http_req_failed rate==0`을 임계값(`abortOnFail`)으로 둔다. 어느 하나가 깨지면 k6가 그 계단에서 중단한다. **한계점 = 중단된 계단의 바로 앞 계단의 초당 요청 수**이다(결과 JSON의 `http_req_duration{step:N}`, `http_req_failed{step:N}`).
+- S3는 계정 2,000개를 돌려 쓰므로 누적 요청이 2,000을 넘으면 같은 계정이 다시 누르는 경로가 섞인다. 첫 참여 경로로만 재려면 계정을 늘려 시드한다: `seed-accounts.sh 20000`, `generateTokens -Pto=21000`.
+- k6를 Docker로 돌리면: `docker run --rm -v "$PWD/loadtest:/lt" grafana/k6 run -e BASE_URL=... -e GROUP_BUY_ID=... -e TOKENS_FILE=/lt/tokens.txt --summary-export=/lt/results/x.json /lt/k6/s1a.js`
+
+## 5. 측정 뒤 정확성 확인 (R1)
+
+```bash
+loadtest/scripts/verify.sh $GB
+```
+
+| 열 | 통과 |
+| --- | --- |
+| `over_capacity` | 0 (참여 행이 정원을 넘지 않는다) |
+| `remaining_ok` | 1 (`정원 - 남은 자리 == 참여 행 수`) |
+| `duplicate_queue_nos`, `duplicate_accounts` | 0 |
+
+- DB 대기열 회차는 `waiting_queue` 상태별 수와 `queue_seat`도 함께 나온다(Redis 회차에서는 해당 표 오류를 숨긴다).
+- Redis 회차 확인: `redis-cli ZCARD groupbuy:$GB:queue`(줄에 선 모두), `redis-cli GET groupbuy:$GB:seats`(0이면 자리가 찼다), `redis-cli ZCARD groupbuy:$GB:waiting`(자리를 못 받은 대기자).
+
+## 6. 리셋
+
+```bash
+loadtest/scripts/reset.sh                         # DB만
+REDIS_HOST=<측정 Redis> loadtest/scripts/reset.sh  # Redis groupbuy:* 키도 지운다 (개발 Redis 6380은 거부)
+```
+
+공구를 회차마다 새로 만드므로 반드시 필요하지는 않다. 측정이 끝나 정리할 때 쓴다. 계정 시드는 지우지 않는다.
+
+## 7. 두 구현의 차이 (측정 해석용)
+
+| | Redis(C안) | DB(A안) |
+| --- | --- | --- |
+| 줄 서기 | Lua 한 번: 순번 INCR + ZADD NX + 자리 DECR (원자) | `INSERT IGNORE`(중복이면 기존 행) → seats를 잠금 없이 읽고 > 0이면 `UPDATE seats = seats - 1 WHERE seats > 0` (문장마다 자동 커밋) |
+| 순번 | 공구별 1부터 (INCR) | `waiting_queue.id` (AUTO_INCREMENT, 전역이라 공구별로 1부터가 아니다) |
+| 앞 사람 수 | ZSET 순위 O(log N) | `COUNT(*) ... status='WAITING' AND id < 내 id` (인덱스 범위) |
+| 반납 승격 | `admitNext.lua` 한 번(원자) | 맨 앞 대기자를 `UPDATE status='ADMITTED' WHERE status='WAITING'`로 집고, 없으면 seats+1 한 뒤 대기자가 생겼는지 다시 본다(원자적이지 않다) |
+| 잠금 | 없음(Redis 단일 스레드) | `group_buy` 행 잠금 없음, `queue_seat` 한 행에 UPDATE 경합 (자리가 0이 되면 읽기만 한다) |
+| 외부 의존 | Redis | MySQL (FK 없음) |
+
+두 구현 모두 정원 초과 0, 순번 유일, 같은 계정은 한 번만 줄 서기를 지킨다(대기열 계약 테스트 `WaitingQueueContractTest`와 `ParticipationIntegrationTest`를 두 구현에 모두 돌린다).
+참여 확정(`group_buy.remaining_seats` 조건부 UPDATE + `participation` INSERT)은 두 구현 모두 같다.
