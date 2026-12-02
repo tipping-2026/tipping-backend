@@ -6,6 +6,8 @@ import com.tipping.groupbuy.repository.GroupBuyRepository;
 import com.tipping.participation.repository.FollowUpRecordRepository;
 import com.tipping.participation.repository.ParticipationRepository;
 import com.tipping.payment.repository.PaymentJobRepository;
+import com.tipping.risk.repository.RiskGradeRepository;
+import com.tipping.risk.repository.RiskSignalRepository;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,12 +24,15 @@ public class TestDataCleaner {
     private final NotificationRepository notificationRepository;
     private final GroupBuyRepository groupBuyRepository;
     private final AccountRepository accountRepository;
+    private final RiskGradeRepository riskGradeRepository;
+    private final RiskSignalRepository riskSignalRepository;
     private final StringRedisTemplate redis;
     private final JdbcTemplate jdbc;
 
     public TestDataCleaner(PaymentJobRepository paymentJobRepository, FollowUpRecordRepository followUpRecordRepository,
                            ParticipationRepository participationRepository, NotificationRepository notificationRepository,
                            GroupBuyRepository groupBuyRepository, AccountRepository accountRepository,
+                           RiskGradeRepository riskGradeRepository, RiskSignalRepository riskSignalRepository,
                            StringRedisTemplate redis, JdbcTemplate jdbc) {
         this.paymentJobRepository = paymentJobRepository;
         this.followUpRecordRepository = followUpRecordRepository;
@@ -35,11 +40,15 @@ public class TestDataCleaner {
         this.notificationRepository = notificationRepository;
         this.groupBuyRepository = groupBuyRepository;
         this.accountRepository = accountRepository;
+        this.riskGradeRepository = riskGradeRepository;
+        this.riskSignalRepository = riskSignalRepository;
         this.redis = redis;
         this.jdbc = jdbc;
     }
 
     public void clean() {
+        riskGradeRepository.deleteAll();
+        riskSignalRepository.deleteAll();
         paymentJobRepository.deleteAll();
         followUpRecordRepository.deleteAll();
         participationRepository.deleteAll();

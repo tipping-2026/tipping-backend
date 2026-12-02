@@ -92,15 +92,12 @@
 | Y007 | 404 | UNKNOWN_ORDER | 알 수 없는 결제 요청(콜백의 키·참여 ID가 맞지 않음) |
 | G005 | 409 | OPEN_ALERT_NOT_ALLOWED | 이미 오픈된 공구에는 오픈 알림 신청 불가 |
 | N001 | 404 | NOTIFICATION_NOT_FOUND | 내 알림이 아니거나 없음 |
+| R001 | 400 | CHALLENGE_FAILED | 확인 문제 오답(오픈 전까지 다시 풀 수 있다) |
+| R002 | 409 | CHALLENGE_NOT_OPEN | 확인 문제를 풀 수 없는 상태(정상·이미 푼 계정, 또는 이미 오픈) |
 
-### 2.2 추가 예정 코드 ⬜
+### 2.2 추가 예정 코드
 
-번호는 백엔드가 확정하며, 확정 즉시 이 표를 고친다. 프론트는 **이름·HTTP 상태**를 기준으로 목 데이터를 만든다. (P006, Y001~Y007은 2.1로 옮겼다 — B2 구현 완료)
-
-| code(안) | HTTP | 이름 | 뜻 | 어디서 |
-| --- | --- | --- | --- | --- |
-| R001 | 400 | CHALLENGE_FAILED | 확인 문제 오답 | 확인 문제 |
-| R002 | 409 | CHALLENGE_NOT_OPEN | 확인 문제를 낼 수 없는 상태(정상 계정·오픈 후) | 확인 문제 |
+없다. 모두 2.1로 옮겼다(B2~B7 구현 완료).
 
 ## 3. 인증 `auth`
 
@@ -309,16 +306,18 @@
 
 | ID | 메서드·경로 | 권한 | 상태 |
 | --- | --- | --- | --- |
-| U-15 | `POST /api/group-buys/{groupBuyId}/risk/visits` | USER | ⬜ |
-| U-15 | `GET /api/group-buys/{groupBuyId}/risk/status` | USER | ⬜ |
-| U-15 | `GET /api/group-buys/{groupBuyId}/risk/challenge` | USER | ⬜ |
-| U-15 | `POST /api/group-buys/{groupBuyId}/risk/challenge` | USER | ⬜ |
+| U-15 | `POST /api/group-buys/{groupBuyId}/risk/visits` | USER | ✅ |
+| U-15 | `GET /api/group-buys/{groupBuyId}/risk/status` | USER | ✅ |
+| U-15 | `GET /api/group-buys/{groupBuyId}/risk/challenge` | USER | ✅ |
+| U-15 | `POST /api/group-buys/{groupBuyId}/risk/challenge` | USER | ✅ |
 
 - `POST …/risk/visits` — 공구 상세에 들어왔다는 신호. 요청 `{ "deviceId": "브라우저가 만든 임의 UUID(localStorage)" }`, 응답 `data: null`. 상세 화면이 열릴 때 한 번 부른다.
 - `GET …/risk/status` — `{ "data": { "status": "NORMAL" } }`. `SUSPECT`면 [참여하기] 대신 "확인 필요"를 보이고 확인 문제를 낸다.
 - `GET …/risk/challenge` — `{ "data": { "challengeId": "c-123", "siteKey": "테스트 키" } }`. 확인 문제 위젯(CAPTCHA)에 쓸 값. 오류 `R002`.
 - `POST …/risk/challenge` — 요청 `{ "challengeId": "c-123", "answer": "위젯이 준 토큰" }`, 응답 `{ "data": { "status": "VERIFIED" } }`. 틀리면 `400 R001`, 오픈 전까지 다시 풀 수 있다.
-- 처음 구현은 항상 `NORMAL`(`RiskGradeReader` 기본값). 확인 문제 키는 시험 키다.
+- **구현 메모(B7)**: 오픈이 1분 안으로 다가온 공구마다 서버가 한 번 판정해, **의심 계정에만** 등급 행을 만든다(행이 없으면 `NORMAL`). 근거: 같은 기기(`deviceId`)로 접속한 계정 4개 이상(`SHARED_DEVICE`), 같은 분에 가입한 계정 20개 이상(`BURST_SIGNUP`), 이 공구 상세에 한 번도 안 들어온 계정(`NO_VISIT`, API를 바로 부르는 계정). 그래서 **상세 화면이 열릴 때마다 `visits`를 불러야** 정상 계정이 의심받지 않는다. 판정 뒤에 가입한 계정은 정상으로 본다.
+- 의심 계정은 **오픈 전에만** 문제를 풀 수 있다(오픈 뒤 `R002`). 못 풀면 오픈 뒤 참여하기가 `P003`으로 거절된다.
+- 확인 문제 검증기: 기본(`CAPTCHA_PROVIDER=dev`)은 외부 호출 없이 **답이 `"pass"`면 맞고 그 밖은 오답**(`R001`)이다. `siteKey`는 시험용 공개 키. 배포 때 `CAPTCHA_PROVIDER=turnstile`이면 Cloudflare Turnstile로 검증한다(`CAPTCHA_SITE_KEY`, `CAPTCHA_SECRET` 환경변수; 기본값은 Cloudflare 공개 시험 키라 항상 통과).
 
 ## 8. 결제 `payment` (U-09~U-11, P-01 콜백)
 
@@ -512,9 +511,9 @@
 | U-06 | POST | `/api/group-buys/{id}/participations` | USER | ✅ |
 | U-07 | GET | `/api/group-buys/{id}/participations/me` | USER | ✅ |
 | U-08 | DELETE | `/api/group-buys/{id}/participations/me` | USER | ✅ |
-| U-15 | POST | `/api/group-buys/{id}/risk/visits` | USER | ⬜ |
-| U-15 | GET | `/api/group-buys/{id}/risk/status` | USER | ⬜ |
-| U-15 | GET·POST | `/api/group-buys/{id}/risk/challenge` | USER | ⬜ |
+| U-15 | POST | `/api/group-buys/{id}/risk/visits` | USER | ✅ |
+| U-15 | GET | `/api/group-buys/{id}/risk/status` | USER | ✅ |
+| U-15 | GET·POST | `/api/group-buys/{id}/risk/challenge` | USER | ✅ |
 | U-09 | POST | `/api/participations/{pid}/payment` | USER | ✅ |
 | P-01 | POST | `/api/pg/callback` | 서버 간 | ✅ |
 | U-10 | POST | `/api/participations/{pid}/give-up` | USER | ✅ |

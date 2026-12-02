@@ -47,6 +47,15 @@ tipping:
   # 대기열 구현: redis(기본, QA-2 C안) / db(A안, 비교 측정용)
   queue: ${TIPPING_QUEUE:redis}
   # 행사 티켓 입장 코드 HMAC 키. JWT 비밀과 따로 둔다. 개발용 기본값뿐이니 배포 때 TICKET_SECRET으로 바꾼다
+  # 확인 문제(CAPTCHA): dev(기본, 외부 호출 없음, 답 "pass"만 맞음) / turnstile(Cloudflare Turnstile). 아래 키는 공개된 시험 키다
+  captcha:
+    provider: ${CAPTCHA_PROVIDER:dev}
+    site-key: ${CAPTCHA_SITE_KEY:1x00000000000000000000AA}
+    secret: ${CAPTCHA_SECRET:1x0000000000000000000000000000000AA}
+    verify-url: https://challenges.cloudflare.com/turnstile/v0/siteverify
+  risk:
+    shared-device-threshold: 4    # 같은 기기로 접속한 계정이 이 수 이상이면 의심
+    burst-signup-threshold: 20    # 같은 분에 가입한 계정이 이 수 이상이면 의심
   ticket:
     secret: ${TICKET_SECRET:dev-only-ticket-secret-change-me}
   pg:

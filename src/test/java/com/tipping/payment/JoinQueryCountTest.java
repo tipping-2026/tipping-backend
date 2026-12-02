@@ -40,7 +40,7 @@ class JoinQueryCountTest extends PaymentTestBase {
     }
 
     @Test
-    @DisplayName("참여 한 번의 DB 쿼리 수: 자리 받음 3 (공구 조회, 자리 차감, 참여 저장), 자리 못 받음 1, 다시 누름 2")
+    @DisplayName("참여 한 번의 DB 쿼리 수: 자리 받음 4 (공구 조회, 위험 등급 조회, 자리 차감, 참여 저장), 자리 못 받음 2, 다시 누름 4")
     void queryCountPerJoin() {
         GroupBuy g = groupBuy(1, 1);
         Account a = account();
@@ -51,8 +51,8 @@ class JoinQueryCountTest extends PaymentTestBase {
         long again = statementsDuring(() -> participationService.join(a.getId(), g.getId()));
 
         System.out.println("QUERY-COUNT seated=" + seated + " waiting=" + waiting + " pressedAgain=" + again);
-        assertThat(seated).isEqualTo(3);
-        assertThat(waiting).isEqualTo(1);
-        assertThat(again).isLessThanOrEqualTo(3);   // 공구 조회 + 참여 조회(+ 역방향 OneToOne 후처리 기록 조회 1회)
+        assertThat(seated).isEqualTo(4);
+        assertThat(waiting).isEqualTo(2);
+        assertThat(again).isLessThanOrEqualTo(4);   // 공구 조회 + 위험 등급 조회 + 참여 조회(+ 역방향 OneToOne 후처리 기록 조회 1회)
     }
 }

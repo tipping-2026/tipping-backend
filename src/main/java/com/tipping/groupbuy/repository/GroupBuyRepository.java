@@ -32,6 +32,10 @@ public interface GroupBuyRepository extends JpaRepository<GroupBuy, Long> {
     @Query("UPDATE GroupBuy g SET g.remainingSeats = g.remainingSeats + 1 WHERE g.id = :id AND g.remainingSeats < g.capacity")
     int increaseSeat(@Param("id") Long id);
 
+    // 오픈이 (from, to] 안인 공구 (오픈 1분 전 위험 판정 대상)
+    @Query("SELECT g.id FROM GroupBuy g WHERE g.openAt > :from AND g.openAt <= :to ORDER BY g.id")
+    List<Long> findIdsOpeningBetween(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
     // 마감 시각이 지났는데 아직 처리를 시작하지 않은 공구
     @Query("SELECT g.id FROM GroupBuy g WHERE g.closeAt <= :now AND g.closingResult IS NULL ORDER BY g.id")
     List<Long> findIdsDueForClosing(@Param("now") LocalDateTime now);
