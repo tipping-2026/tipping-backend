@@ -36,7 +36,7 @@ docker compose up -d          # MySQL(3307) + Redis(6380). 이 PC의 Memurai가 
 ## 시연 상태 되돌리기
 
 ```bash
-docker exec tipping-mysql mysql -uroot -plocal-root-pw tipping -e "DELETE FROM participation; DELETE FROM group_buy WHERE id > 4; DELETE FROM account WHERE id > 6; UPDATE group_buy SET remaining_seats = capacity;"
+docker exec tipping-mysql mysql -uroot -plocal-root-pw tipping -e "DELETE FROM payment_job; DELETE FROM follow_up_record; DELETE FROM participation; DELETE FROM notification; DELETE FROM group_buy WHERE id > 4; DELETE FROM account WHERE id > 6; UPDATE group_buy SET remaining_seats = capacity, closing_result = NULL, closed_at = NULL;"
 docker exec tipping-redis redis-cli FLUSHDB
 ```
 
@@ -44,3 +44,23 @@ docker exec tipping-redis redis-cli FLUSHDB
 
 `com.tipping.{global, auth, groupbuy, itemtype, participation, risk}` 아래 `controller → dto → service → repository → entity`.
 참여하기: `JoinPolicy.check` → Redis Lua 한 번(`scripts/enqueue.lua`: 계정당 1건·순번·자리 차감) → 자리를 받았으면 DB 조건부 UPDATE + 참여 저장(한 트랜잭션) → 실패하면 Redis 자리를 되돌림(R1).
+
+## 결제대행사(PG) 연결과 환경변수
+
+결제는 별도 앱(`tipping-fake-pg`)과 `docs/pg-contract.md`의 약속으로 주고받는다. API 목록은 `docs/api.md`.
+
+| 환경변수 | 기본값(로컬) | 뜻 |
+| --- | --- | --- |
+| `PG_INTERNAL_URL` | `http://localhost:8090` | 서버 → PG (보류 조회·확정·해제·헬스 체크) |
+| `PG_PUBLIC_URL` | `http://localhost:8090` | 브라우저 → PG 결제창 |
+| `TIPPING_CALLBACK_URL` | `http://localhost:8080/api/pg/callback` | PG → 티핑 콜백 주소 |
+| `FRONT_RETURN_URL` | `http://localhost:5173/payments/return` | 결제창이 끝난 뒤 브라우저가 돌아갈 주소 |
+| `PG_SHARED_SECRET` | 로컬 전용 placeholder | HMAC-SHA256 공유 비밀값 (배포 때 반드시 바꾼다) |
+
+- PG 앱이 꺼져 있으면 10초 안에 "결제 일시 중단"으로 판정되어 결제하기가 막힌다(`PgHealthMonitor`). 켜지면 저절로 풀리고 멈춘 시간만큼 결제 기한이 밀린다.
+- 예약 작업(결제 작업자·결제 만료·마감·입장 워커·헬스 체크)은 `tipping.scheduling.enabled=false`로 끌 수 있다(테스트가 그렇게 한다).
+
+## 알려진 비용 (QA-2 측정 때 볼 것)
+
+- `Participation.followUpRecord`는 역방향 `@OneToOne`이라 Hibernate가 즉시 로딩한다. **순번 조회(`getMyPosition`)처럼 `Participation`을 읽을 때마다 `follow_up_record` 조회가 쿼리 1회 더 나간다.** 참여하기(쓰기) 경로는 참여를 읽지 않아 영향이 없다.
+- 순번 조회의 `aheadCount`는 "자리를 못 받은 대기자 줄에서 내 앞 사람 수"다(Redis `waiting` ZSET 순위).

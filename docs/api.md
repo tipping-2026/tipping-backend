@@ -3,7 +3,7 @@
 기능 명세(U-01~U-15, A-01~A-06, P-01)를 모듈 뷰 컨트롤러 기준으로 정리한 **프론트·백엔드 공통 기준 문서**다.
 이 문서와 구현이 다르면 이 문서를 먼저 고친다. 결제대행사와의 약속은 [`pg-contract.md`](pg-contract.md)에 있다.
 
-- 상태 표기: ✅ 구현됨(그대로 씀) / 🔧 구현됨 + 필드·동작 추가 예정 / ⬜ 아직 없음(계약만)
+- 상태 표기: ✅ 구현됨(그대로 씀) / 🔧 구현됨 + 필드·동작 추가 예정(현재 해당 없음) / ⬜ 아직 없음(계약만)
 - 필드 이름은 JSON 그대로다. 🔧·⬜의 추가 필드도 **이 이름으로** 만든다. 프론트는 목 데이터를 이 모양으로 만든다.
 
 ## 1. 공통 규칙
@@ -82,20 +82,21 @@
 | P003 | 403 | CHECK_REQUIRED | 확인 문제를 먼저 풀어야 한다(U-15) |
 | P004 | 503 | QUEUE_UNAVAILABLE | 참여 일시 중단(Redis 장애) |
 | P005 | 404 | NOT_IN_QUEUE | 이 공구의 대기열에 없다 |
+| P006 | 404 | PARTICIPATION_NOT_FOUND | 없는 참여, 또는 내 참여가 아님 |
+| Y001 | 503 | PG_UNAVAILABLE | 결제 일시 중단(PG 장애). 10분 제한이 멈춘다 |
+| Y002 | 409 | PAYMENT_EXPIRED | 결제 기한(10분)이 지났다 |
+| Y003 | 409 | NOT_SEATED | 자리를 확보한 참여가 아니다 |
+| Y004 | 409 | ALREADY_PAID | 이미 결제가 보류됐다(이중 결제 방지) |
+| Y005 | 409 | NOT_CANCELABLE | 취소할 수 없는 상태(마감 후, 보류 아님) |
+| Y006 | 401 | INVALID_SIGNATURE | 콜백 서명 오류 |
+| Y007 | 404 | UNKNOWN_ORDER | 알 수 없는 결제 요청(콜백의 키·참여 ID가 맞지 않음) |
 
 ### 2.2 추가 예정 코드 ⬜
 
-번호는 백엔드가 확정하며, 확정 즉시 이 표를 고친다. 프론트는 **이름·HTTP 상태**를 기준으로 목 데이터를 만든다.
+번호는 백엔드가 확정하며, 확정 즉시 이 표를 고친다. 프론트는 **이름·HTTP 상태**를 기준으로 목 데이터를 만든다. (P006, Y001~Y007은 2.1로 옮겼다 — B2 구현 완료)
 
 | code(안) | HTTP | 이름 | 뜻 | 어디서 |
 | --- | --- | --- | --- | --- |
-| P006 | 404 | PARTICIPATION_NOT_FOUND | 없는 참여, 또는 내 참여가 아님 | 결제·내 참여 |
-| Y001 | 503 | PG_UNAVAILABLE | 결제 일시 중단(PG 장애). 10분 제한이 멈춘다 | 결제하기 |
-| Y002 | 409 | PAYMENT_EXPIRED | 결제 기한(10분)이 지났다 | 결제하기 |
-| Y003 | 409 | NOT_SEATED | 자리를 확보한 참여가 아니다 | 결제하기·포기 |
-| Y004 | 409 | ALREADY_PAID | 이미 결제가 진행 중이거나 보류됐다(이중 결제 방지) | 결제하기 |
-| Y005 | 409 | NOT_CANCELABLE | 취소할 수 없는 상태(마감 후, 보류 아님) | 취소 |
-| Y006 | 401 | INVALID_SIGNATURE | 콜백 서명 오류 | PG 콜백 |
 | G005 | 409 | OPEN_ALERT_NOT_ALLOWED | 이미 오픈된 공구에는 알림 신청 불가 | 오픈 알림 |
 | R001 | 400 | CHALLENGE_FAILED | 확인 문제 오답 | 확인 문제 |
 | R002 | 409 | CHALLENGE_NOT_OPEN | 확인 문제를 낼 수 없는 상태(정상 계정·오픈 후) | 확인 문제 |
@@ -138,10 +139,10 @@
 
 | ID | 메서드·경로 | 권한 | 상태 |
 | --- | --- | --- | --- |
-| A-02, U-09 | `GET /api/item-types` | 누구나 | ⬜ |
-| U-09 | `GET /api/payment-methods` | 누구나 | ⬜ |
+| A-02, U-09 | `GET /api/item-types` | 누구나 | ✅ |
+| U-09 | `GET /api/payment-methods` | 누구나 | ✅ |
 
-### GET /api/item-types ⬜
+### GET /api/item-types ✅
 
 ```json
 { "data": [
@@ -156,7 +157,7 @@
 - `ItemType` 인터페이스에 `name()`을 추가한다(백엔드 작업).
 - 공구 등록 화면은 종류를 고르면 `inputBy: ADMIN` 항목만 입력란으로 만든다. 결제 화면은 `inputBy: PARTICIPANT` 항목만 만든다.
 
-### GET /api/payment-methods ⬜
+### GET /api/payment-methods ✅
 
 ```json
 { "data": [ { "code": "CARD", "name": "카드" } ] }
@@ -169,8 +170,8 @@
 | ID | 메서드·경로 | 권한 | 상태 |
 | --- | --- | --- | --- |
 | A-02 | `POST /api/admin/group-buys` | ADMIN | ✅ |
-| U-03 | `GET /api/group-buys?status=` | 누구나 | 🔧 |
-| U-04 | `GET /api/group-buys/{id}` | 누구나 | 🔧 |
+| U-03 | `GET /api/group-buys?status=` | 누구나 | ✅ |
+| U-04 | `GET /api/group-buys/{id}` | 누구나 | ✅ |
 | A-03 | (API 없음) | — | 등록 전 확인은 프론트가 입력값으로 미리보기를 만든다. 확인 뒤에 등록 API를 부른다 |
 
 ### POST /api/admin/group-buys ✅ (A-02)
@@ -188,7 +189,7 @@
 - 오류: `G002`·`G003`·`G004`(값 규칙), `C001`(종류 코드 없음·종류별 필수 항목 빠짐), `C003`.
 - 등록 뒤에는 수정·취소가 없다.
 
-### GET /api/group-buys?status= 🔧 (U-03)
+### GET /api/group-buys?status= ✅ (U-03)
 
 `status` 생략 시 전부. 값은 `SCHEDULED` | `OPEN` | `CLOSING` | `SUCCEEDED` | `FAILED`. (프론트 탭: 모집 예정 / 모집 중 / 마감 = `CLOSING`+`SUCCEEDED`+`FAILED`)
 
@@ -201,10 +202,10 @@
 } ] }
 ```
 
-- 현재 구현: `id, name, price, joinedCount, targetCount, capacity, openAt, status`. 🔧 추가: `itemTypeCode`, `itemTypeName`, `closeAt`(카드에 물품 종류·마감 시각이 필요).
+- 필드: `id, name, price, joinedCount, targetCount, capacity, openAt, status, itemTypeCode, itemTypeName, closeAt`(구현 완료).
 - `joinedCount` = 자리를 확보한 인원(`capacity − remainingSeats`).
 
-### GET /api/group-buys/{id} 🔧 (U-04)
+### GET /api/group-buys/{id} ✅ (U-04)
 
 ```json
 { "data": {
@@ -218,7 +219,7 @@
 } }
 ```
 
-- ✅ 현재: `summary, description, itemValues, inputFields, remainingSeats, serverTime`. `serverTime`이 **서버 시각**이다(카운트다운 기준. 별칭 `serverNow`는 쓰지 않는다). 🔧 `summary`에 위 추가 필드.
+- 필드: `summary, description, itemValues, inputFields, remainingSeats, serverTime`(구현 완료). `serverTime`이 **서버 시각**이다(카운트다운 기준. 별칭 `serverNow`는 쓰지 않는다).
 - 버튼 결정(프론트): `status`와 `serverTime`·`openAt`, `remainingSeats`, 내 위험 상태(7절), 내 참여(6절)로 정한다.
   - 오픈 전(`SCHEDULED`): [오픈 알림 받기]. 모집 중(`OPEN`): [참여하기]. 모집 종료(`CLOSING` 이후): "마감". 위험 상태 `SUSPECT`: "확인 필요".
   - `OPEN`이고 `remainingSeats == 0`이면 "정원 마감"을 함께 보여 준다. 그래도 [참여하기]는 눌린다 — 정원 뒤의 참여는 대기 순번을 받고, 취소·포기·만료로 자리가 나면 맨 앞부터 들어간다.
@@ -229,11 +230,11 @@
 | ID | 메서드·경로 | 권한 | 상태 |
 | --- | --- | --- | --- |
 | U-06 | `POST /api/group-buys/{groupBuyId}/participations` | USER | ✅ |
-| U-07 | `GET /api/group-buys/{groupBuyId}/participations/me` | USER | 🔧 |
+| U-07 | `GET /api/group-buys/{groupBuyId}/participations/me` | USER | ✅ |
 | U-08 | `DELETE /api/group-buys/{groupBuyId}/participations/me` | USER | ✅ |
-| U-12 | `GET /api/me/participations` | USER | ⬜ |
-| U-12 | `GET /api/participations/{participationId}` | USER | ⬜ |
-| U-13 | `POST /api/participations/{participationId}/cancel` | USER | ⬜ |
+| U-12 | `GET /api/me/participations` | USER | ✅ |
+| U-12 | `GET /api/participations/{participationId}` | USER | ✅ |
+| U-13 | `POST /api/participations/{participationId}/cancel` | USER | ✅ |
 
 ### POST /api/group-buys/{groupBuyId}/participations ✅ (U-06 참여하기)
 
@@ -243,10 +244,10 @@
 { "data": { "queueNo": 1, "status": "SEATED", "estimatedWaitSeconds": 0 } }
 ```
 
-- 자리가 남았으면 `SEATED`(`estimatedWaitSeconds: 0`), 정원이 찼으면 `WAITING`(`-1` = 아직 모름. 🔧 입장 처리 구현 뒤에는 예상 초가 들어간다).
+- 자리가 남았으면 `SEATED`(`estimatedWaitSeconds: 0`), 정원이 찼으면 `WAITING`(`-1` = 아직 모름).
 - 오류: `P001`(오픈 전·마감, 서버 시각 기준), `P003`(확인 문제 필요 → 7절), `P004`(참여 일시 중단), `G001`, `C002`.
 
-### GET /api/group-buys/{groupBuyId}/participations/me 🔧 (U-07 내 순번, 폴링)
+### GET /api/group-buys/{groupBuyId}/participations/me ✅ (U-07 내 순번, 폴링)
 
 새로고침해도 순번·자리·남은 시간을 복원한다. 1~2초마다 조회한다.
 
@@ -260,7 +261,7 @@
 } }
 ```
 
-- ✅ 현재: `queueNo, aheadCount, status`. 🔧 추가:
+- 필드(구현 완료):
   - `participationId`: `WAITING`이면 `null`(DB 행이 없다). 자리를 확보하면 값이 생기고 결제 API(8절)에 쓴다.
   - `estimatedWaitSeconds`: 대기일 때 예상 초, 아니면 `0`.
   - `payDeadline`: `SEATED`일 때 결제 기한(자리 확보 + 10분. PG 장애로 멈춘 시간은 뒤로 밀린다), 아니면 `null`. `payPaused`: PG 장애로 10분이 멈춘 중이면 `true`.
@@ -268,13 +269,14 @@
   - `serverTime`: 남은 시간 계산 기준.
 - 화면 전환: `WAITING` 대기 화면 → `SEATED` 결제 화면 → (8절) → `PAYMENT_PENDING` 결과 화면.
 - 대기열에 없는 계정(나갔거나 참여한 적 없음): `404 P005`.
+- **구현 메모(B2)**: `aheadCount`는 **자리를 못 받은 대기자 줄에서 내 앞 사람 수**다(자리를 확보한 사람은 세지 않는다). 대기 중이던 사람이 자리를 받으면 입장 워커가 참여 행을 만들 때까지(최대 1초) `status`는 `WAITING`, `aheadCount`는 `0`으로 보일 수 있다. `estimatedWaitSeconds`는 아직 `-1`(모름)이다. 자리를 받으면 알림 `SEATED`가 온다.
 
 ### DELETE /api/group-buys/{groupBuyId}/participations/me ✅ (U-08 대기 나가기)
 
 - 대기 중(`WAITING`)일 때만. 순번을 지우고 뒷사람 순번이 앞당겨진다. 응답 `data: null`.
 - 오류: `P002`(이미 자리를 확보함 → 결제 포기 U-10을 써야 한다), `P005`.
 
-### GET /api/me/participations ⬜ (U-12 내 참여 내역)
+### GET /api/me/participations ✅ (U-12 내 참여 내역)
 
 ```json
 { "data": [ {
@@ -292,11 +294,11 @@
 - `canCancel`: 서버가 판정한 취소 가능 여부(마감 전 + 결제 보류 상태). 프론트가 따로 계산하지 않는다.
 - 상태가 바뀌면 SSE(12절)로도 알려 준다. 폴링이면 화면에 있을 때 5초마다.
 
-### GET /api/participations/{participationId} ⬜ (U-12 한 건)
+### GET /api/participations/{participationId} ✅ (U-12 한 건)
 
 위 목록 한 건과 같은 모양을 `data`로 준다. 결제 결과 화면·새로고침 복원에 쓴다. 오류: `P006`.
 
-### POST /api/participations/{participationId}/cancel ⬜ (U-13 참여 취소)
+### POST /api/participations/{participationId}/cancel ✅ (U-13 참여 취소)
 
 - 마감 전, 결제 보류(`PAYMENT_PENDING`)일 때만. 보류를 풀고(ReleaseJob) 자리를 반납한다 — **빈자리는 대기 맨 앞 사람에게 먼저 가고 정원 초과는 0건**이다(R1).
 - 응답 `data: null`. 오류: `Y005`, `P006`, `C002`.
@@ -324,12 +326,12 @@
 
 | ID | 메서드·경로 | 권한 | 상태 |
 | --- | --- | --- | --- |
-| U-09 | `POST /api/participations/{participationId}/payment` | USER | ⬜ |
-| P-01 | `POST /api/pg/callback` | 서버 간(서명) | ⬜ |
-| U-10 | `POST /api/participations/{participationId}/give-up` | USER | ⬜ |
-| U-11 | `GET /api/participations/{participationId}/payment-result` | USER | ⬜ |
+| U-09 | `POST /api/participations/{participationId}/payment` | USER | ✅ |
+| P-01 | `POST /api/pg/callback` | 서버 간(서명) | ✅ |
+| U-10 | `POST /api/participations/{participationId}/give-up` | USER | ✅ |
+| U-11 | `GET /api/participations/{participationId}/payment-result` | USER | ✅ |
 
-### POST /api/participations/{participationId}/payment ⬜ (U-09 결제하기)
+### POST /api/participations/{participationId}/payment ✅ (U-09 결제하기)
 
 요청 (`methodCode`는 `GET /api/payment-methods`의 코드, `inputValues`는 종류의 `inputBy: PARTICIPANT` 항목 값):
 
@@ -350,16 +352,16 @@
 - 서버 검사: 내 참여, `SEATED`, 기한 안, PG 정상, 이미 보류 진행 중 아님, 입력값 검사(종류별 필수·선택지). 이 호출에서 `inputValues`가 참여에 저장된다.
 - 오류: `Y001`(PG 장애: 결제 일시 중단, 10분 정지), `Y002`(기한 지남), `Y003`, `Y004`(이미 결제 진행/보류), `C001`(입력 오류), `P006`.
 
-### POST /api/pg/callback ⬜ (P-01 결과, 서버 간)
+### POST /api/pg/callback ✅ (P-01 결과, 서버 간)
 
 브라우저가 부르지 않는다. 본문·서명·응답·재전송은 `pg-contract.md` 5.1. JWT 없이(`permitAll`) `X-Signature`로만 인증한다. 오류: `Y006`.
 
-### POST /api/participations/{participationId}/give-up ⬜ (U-10 결제 포기)
+### POST /api/participations/{participationId}/give-up ✅ (U-10 결제 포기)
 
 - `SEATED`일 때 바로 자리를 반납한다(대기자 맨 앞에게 자리가 간다). 진행 중인 결제창이 있으면 늦은 성공 콜백은 보류를 풀어 준다.
 - 응답 `data: null`. 오류: `Y003`, `P006`.
 
-### GET /api/participations/{participationId}/payment-result ⬜ (U-11 결제 결과, 폴링)
+### GET /api/participations/{participationId}/payment-result ✅ (U-11 결제 결과, 폴링)
 
 결제창에서 돌아온 화면이 1초마다 부른다.
 
@@ -378,14 +380,14 @@
 | `CONFIRMING` | "결제 확인 중". **10초 안에** `HELD`/`FAILED` 또는 `DELAYED`로 바뀐다 |
 | `DELAYED` | "확인 지연, 다시 결제하지 마세요". 자리는 복구 때까지 잡혀 있고 복구되면 저절로 정리된다. `retryable: false` |
 | `HELD` | 참여 확정(`status: PAYMENT_PENDING`). `confirmedOrder`/`capacity`로 "50명 중 37번째" |
-| `FAILED` | 실패 안내(`message`), 자리는 반납됨. `retryable`: 기한이 남아 있어 다시 결제할 수 있으면 `true`(자리가 아직 내 것인 경우만) |
+| `FAILED` | 실패 안내(`message`), 자리는 반납됨. `retryable`은 항상 `false`(실패하면 자리를 반납하므로 다시 하려면 새로 참여한다) |
 | `EXPIRED` | 10분 초과로 자리 반납 |
 
 - 오류: `P006`.
 
 ## 9. 알림함 `auth`(Notification)·`push` (U-14)
 
-알림 종류(`type`): `OPEN`(오픈), `PARTICIPATION_CONFIRMED`, `PARTICIPATION_FAILED`, `CANCELED`, `GROUPBUY_SUCCEEDED`, `GROUPBUY_FAILED`, `FOLLOW_UP`(물품 종류별 확정 후 안내). 알림은 앱 안 알림함만이다.
+알림 종류(`type`): `OPEN`(오픈), `SEATED`(대기 끝에 자리 확보), `PARTICIPATION_CONFIRMED`, `PARTICIPATION_FAILED`, `CANCELED`, `GROUPBUY_SUCCEEDED`, `GROUPBUY_FAILED`, `FOLLOW_UP`(물품 종류별 확정 후 안내). 알림은 앱 안 알림함만이다.
 
 | ID | 메서드·경로 | 권한 | 상태 |
 | --- | --- | --- | --- |
@@ -498,26 +500,26 @@
 | U-01 | POST | `/api/auth/signup` | 누구나 | ✅ |
 | U-02 | POST | `/api/auth/login` | 누구나 | ✅ |
 | U-02 | GET | `/api/me` | USER | ⬜ |
-| A-02·U-09 | GET | `/api/item-types` | 누구나 | ⬜ |
-| U-09 | GET | `/api/payment-methods` | 누구나 | ⬜ |
-| U-03 | GET | `/api/group-buys` | 누구나 | 🔧 |
-| U-04 | GET | `/api/group-buys/{id}` | 누구나 | 🔧 |
+| A-02·U-09 | GET | `/api/item-types` | 누구나 | ✅ |
+| U-09 | GET | `/api/payment-methods` | 누구나 | ✅ |
+| U-03 | GET | `/api/group-buys` | 누구나 | ✅ |
+| U-04 | GET | `/api/group-buys/{id}` | 누구나 | ✅ |
 | A-02 | POST | `/api/admin/group-buys` | ADMIN | ✅ |
 | U-05 | POST·DELETE | `/api/group-buys/{id}/open-alerts` | USER | ⬜ |
 | U-05 | GET | `/api/group-buys/{id}/open-alerts/me` | USER | ⬜ |
 | U-06 | POST | `/api/group-buys/{id}/participations` | USER | ✅ |
-| U-07 | GET | `/api/group-buys/{id}/participations/me` | USER | 🔧 |
+| U-07 | GET | `/api/group-buys/{id}/participations/me` | USER | ✅ |
 | U-08 | DELETE | `/api/group-buys/{id}/participations/me` | USER | ✅ |
 | U-15 | POST | `/api/group-buys/{id}/risk/visits` | USER | ⬜ |
 | U-15 | GET | `/api/group-buys/{id}/risk/status` | USER | ⬜ |
 | U-15 | GET·POST | `/api/group-buys/{id}/risk/challenge` | USER | ⬜ |
-| U-09 | POST | `/api/participations/{pid}/payment` | USER | ⬜ |
-| P-01 | POST | `/api/pg/callback` | 서버 간 | ⬜ |
-| U-10 | POST | `/api/participations/{pid}/give-up` | USER | ⬜ |
-| U-11 | GET | `/api/participations/{pid}/payment-result` | USER | ⬜ |
-| U-12 | GET | `/api/me/participations` | USER | ⬜ |
-| U-12 | GET | `/api/participations/{pid}` | USER | ⬜ |
-| U-13 | POST | `/api/participations/{pid}/cancel` | USER | ⬜ |
+| U-09 | POST | `/api/participations/{pid}/payment` | USER | ✅ |
+| P-01 | POST | `/api/pg/callback` | 서버 간 | ✅ |
+| U-10 | POST | `/api/participations/{pid}/give-up` | USER | ✅ |
+| U-11 | GET | `/api/participations/{pid}/payment-result` | USER | ✅ |
+| U-12 | GET | `/api/me/participations` | USER | ✅ |
+| U-12 | GET | `/api/participations/{pid}` | USER | ✅ |
+| U-13 | POST | `/api/participations/{pid}/cancel` | USER | ✅ |
 | U-14 | GET | `/api/me/notifications` | USER | ⬜ |
 | U-14 | GET | `/api/me/notifications/unread-count` | USER | ⬜ |
 | U-14 | POST | `/api/me/notifications/{id}/read` | USER | ⬜ |
