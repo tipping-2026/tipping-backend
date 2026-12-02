@@ -54,6 +54,16 @@ class ParticipationIntegrationTest {
         }
     }
 
+    // 대기열 구현마다 다른 부분. 기본은 Redis, DB 구현 테스트가 덮어쓴다.
+    protected long queueEntries(Long groupBuyId) {
+        Long size = redis.opsForZSet().size("groupbuy:" + groupBuyId + ":queue");
+        return size == null ? 0 : size;
+    }
+
+    protected String queueSeats(Long groupBuyId) {
+        return redis.opsForValue().get("groupbuy:" + groupBuyId + ":seats");
+    }
+
     private Long accountId(int userNo) {
         return accounts.get(userNo - 1).getId();
     }
@@ -78,7 +88,7 @@ class ParticipationIntegrationTest {
         assertThat(third.queueNo()).isEqualTo(first.queueNo());
         assertThat(participationRepository.count()).isEqualTo(1);
         assertThat(groupBuyRepository.findById(g.getId()).orElseThrow().getRemainingSeats()).isEqualTo(9);
-        assertThat(redis.opsForZSet().size("groupbuy:" + g.getId() + ":queue")).isEqualTo(1);
+        assertThat(queueEntries(g.getId())).isEqualTo(1);
     }
 
     @Test
@@ -111,7 +121,7 @@ class ParticipationIntegrationTest {
         assertThat(participationRepository.count()).isEqualTo(10);
         assertThat(groupBuyRepository.findById(g.getId()).orElseThrow().getRemainingSeats()).isZero();
         assertThat(results.stream().map(JoinResponse::queueNo).distinct().count()).isEqualTo(100);
-        assertThat(redis.opsForValue().get("groupbuy:" + g.getId() + ":seats")).isEqualTo("0");
+        assertThat(queueSeats(g.getId())).isEqualTo("0");
     }
 
     @Test
@@ -123,18 +133,18 @@ class ParticipationIntegrationTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(ParticipationErrorCode.NOT_OPEN_YET);
-        assertThat(redis.opsForZSet().size("groupbuy:" + g.getId() + ":queue")).isZero();
+        assertThat(queueEntries(g.getId())).isZero();
     }
 
     @Test
     @DisplayName("정원이 찬 뒤 참여하면 대기 순번을 받고, 내 순번 조회·대기 나가기가 된다")
     void waitingPositionAndLeave() {
         GroupBuy g = saveGroupBuy(1, LocalDateTime.now().minusMinutes(1));
-        participationService.join(accountId(1), g.getId());
+        JoinResponse first = participationService.join(accountId(1), g.getId());
         JoinResponse waiting = participationService.join(accountId(2), g.getId());
 
         assertThat(waiting.status()).isEqualTo(ParticipationStatus.WAITING);
-        assertThat(waiting.queueNo()).isEqualTo(2);
+        assertThat(waiting.queueNo()).isGreaterThan(first.queueNo());   // 순번은 늘어나기만 한다 (구현마다 시작 값이 다르다)
         // 대기자 줄 기준: 자리를 받은 사람은 세지 않는다 (내 앞에 대기자 0명, 반납되면 내가 맨 앞)
         assertThat(participationService.getPosition(accountId(2), g.getId()).aheadCount()).isZero();
 
