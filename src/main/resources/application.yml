@@ -41,6 +41,8 @@ springdoc:
 tipping:
   scheduling:
     enabled: true
+  # 대기열 구현: redis(기본, QA-2 C안) / db(A안, 비교 측정용)
+  queue: ${TIPPING_QUEUE:redis}
   pg:
     internal-url: ${PG_INTERNAL_URL:http://localhost:8090}
     public-url: ${PG_PUBLIC_URL:http://localhost:8090}
