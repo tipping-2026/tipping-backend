@@ -90,6 +90,8 @@
 | Y005 | 409 | NOT_CANCELABLE | 취소할 수 없는 상태(마감 후, 보류 아님) |
 | Y006 | 401 | INVALID_SIGNATURE | 콜백 서명 오류 |
 | Y007 | 404 | UNKNOWN_ORDER | 알 수 없는 결제 요청(콜백의 키·참여 ID가 맞지 않음) |
+| G005 | 409 | OPEN_ALERT_NOT_ALLOWED | 이미 오픈된 공구에는 오픈 알림 신청 불가 |
+| N001 | 404 | NOTIFICATION_NOT_FOUND | 내 알림이 아니거나 없음 |
 
 ### 2.2 추가 예정 코드 ⬜
 
@@ -97,10 +99,8 @@
 
 | code(안) | HTTP | 이름 | 뜻 | 어디서 |
 | --- | --- | --- | --- | --- |
-| G005 | 409 | OPEN_ALERT_NOT_ALLOWED | 이미 오픈된 공구에는 알림 신청 불가 | 오픈 알림 |
 | R001 | 400 | CHALLENGE_FAILED | 확인 문제 오답 | 확인 문제 |
 | R002 | 409 | CHALLENGE_NOT_OPEN | 확인 문제를 낼 수 없는 상태(정상 계정·오픈 후) | 확인 문제 |
-| N001 | 404 | NOTIFICATION_NOT_FOUND | 내 알림이 아님·없음 | 알림 |
 
 ## 3. 인증 `auth`
 
@@ -108,7 +108,7 @@
 | --- | --- | --- | --- |
 | U-01 | `POST /api/auth/signup` | 누구나 | ✅ |
 | U-02 | `POST /api/auth/login` | 누구나 | ✅ |
-| U-02 | `GET /api/me` | USER | ⬜ |
+| U-02 | `GET /api/me` | USER | ✅ |
 
 ### POST /api/auth/signup ✅ (U-01)
 
@@ -127,7 +127,7 @@
 - `role`이 `ADMIN`이면 프론트는 관리자 페이지로 보낸다. 토큰 유효기간은 서버 설정(`jwt.access-token-validity-seconds`, 기본 1시간). 만료되면 `401 C002`가 오고 프론트는 로그인으로 보낸다.
 - 오류: `A002`, `C001`.
 
-### GET /api/me ⬜ (U-02, 새로고침 뒤 내 정보)
+### GET /api/me ✅ (U-02, 새로고침 뒤 내 정보)
 
 ```json
 { "data": { "id": 2, "email": "user1@tipping.dev", "name": "김재학", "role": "USER" } }
@@ -387,14 +387,14 @@
 
 ## 9. 알림함 `auth`(Notification)·`push` (U-14)
 
-알림 종류(`type`): `OPEN`(오픈), `SEATED`(대기 끝에 자리 확보), `PARTICIPATION_CONFIRMED`, `PARTICIPATION_FAILED`, `CANCELED`, `GROUPBUY_SUCCEEDED`, `GROUPBUY_FAILED`, `FOLLOW_UP`(물품 종류별 확정 후 안내). 알림은 앱 안 알림함만이다.
+알림 종류(`type`): `OPEN_SOON`(오픈 1분 전), `OPEN`(오픈), `SEATED`(대기 끝에 자리 확보), `PARTICIPATION_CONFIRMED`, `PARTICIPATION_FAILED`, `CANCELED`, `GROUPBUY_SUCCEEDED`, `GROUPBUY_FAILED`, `FOLLOW_UP`(물품 종류별 확정 후 안내). 알림은 앱 안 알림함만이다.
 
 | ID | 메서드·경로 | 권한 | 상태 |
 | --- | --- | --- | --- |
-| U-14 | `GET /api/me/notifications?limit=` | USER | ⬜ |
-| U-14 | `GET /api/me/notifications/unread-count` | USER | ⬜ |
-| U-14 | `POST /api/me/notifications/{id}/read` | USER | ⬜ |
-| U-14 | `POST /api/me/notifications/read-all` | USER | ⬜ |
+| U-14 | `GET /api/me/notifications?limit=` | USER | ✅ |
+| U-14 | `GET /api/me/notifications/unread-count` | USER | ✅ |
+| U-14 | `POST /api/me/notifications/{id}/read` | USER | ✅ |
+| U-14 | `POST /api/me/notifications/read-all` | USER | ✅ |
 
 - `GET /api/me/notifications` — 최신순. `limit` 기본 30. `{ "data": [ { "id": 41, "type": "PARTICIPATION_CONFIRMED", "message": "…", "read": false, "createdAt": "2026-12-04T10:21:03" } ] }`
 - `GET …/unread-count` — `{ "data": { "count": 3 } }` (종 아이콘 숫자. 모든 화면에서 30초마다 또는 SSE `notification` 이벤트로 갱신)
@@ -406,9 +406,9 @@
 
 | ID | 메서드·경로 | 권한 | 상태 |
 | --- | --- | --- | --- |
-| U-05 | `POST /api/group-buys/{groupBuyId}/open-alerts` | USER | ⬜ |
-| U-05 | `DELETE /api/group-buys/{groupBuyId}/open-alerts` | USER | ⬜ |
-| U-05 | `GET /api/group-buys/{groupBuyId}/open-alerts/me` | USER | ⬜ |
+| U-05 | `POST /api/group-buys/{groupBuyId}/open-alerts` | USER | ✅ |
+| U-05 | `DELETE /api/group-buys/{groupBuyId}/open-alerts` | USER | ✅ |
+| U-05 | `GET /api/group-buys/{groupBuyId}/open-alerts/me` | USER | ✅ |
 
 - `POST`: 신청(멱등). 오류 `G005`(이미 오픈), `G001`. `DELETE`: 신청 취소(멱등). `GET …/me`: `{ "data": { "subscribed": true } }`.
 
@@ -478,20 +478,21 @@
 
 | 메서드·경로 | 권한 | 상태 |
 | --- | --- | --- |
-| `GET /api/sse/subscribe?token=<accessToken>` | USER(쿼리 토큰) | ⬜ (B6, 잘라도 되는 것) |
+| `GET /api/sse/subscribe?token=<accessToken>` | USER(쿼리 토큰) | ✅ |
 
-- 브라우저 `EventSource`는 헤더를 못 붙여서 **토큰을 쿼리 `token`으로** 받는다(서버는 이 경로만 쿼리 토큰을 허용한다). 대안으로 프론트가 `fetch-event-source`로 헤더를 붙여도 된다. 응답 `text/event-stream`.
-- 연결하면 **스냅샷**을 먼저 보낸다(재연결 대비). 이벤트 이름과 `data`(JSON, `StatusEvent`: `{ type, groupBuyId, accountId, payload }`):
+- 브라우저 `EventSource`는 헤더를 못 붙여서 **토큰을 쿼리 `token`으로** 받는다(서버는 `/api/sse/` 경로만 쿼리 토큰을 허용한다. 주소가 로그에 남을 수 있으니 짧은 유효기간 토큰을 쓴다). 대안으로 프론트가 `fetch-event-source`로 헤더를 붙여도 된다. 응답 `text/event-stream`(UTF-8). 토큰이 없거나 틀리면 `401`.
+- 연결하면 **snapshot**을 먼저 보낸다(재연결 대비). 이벤트 이름과 `data`:
 
-| event | 언제 | 프론트 동작 |
-| --- | --- | --- |
-| `snapshot` | 연결 직후 | 현재 알림 수·내 참여 상태 반영 |
-| `position` | 내 순번·앞사람 수·자리 확보가 바뀜 | U-07 화면 즉시 갱신 |
-| `participation` | 내 참여 상태가 바뀜(결제 결과·취소·마감) | U-11·U-12 갱신 |
-| `groupbuy` | 남은 자리·상태가 바뀜 | 상세·목록 숫자 갱신 |
-| `notification` | 새 알림 | 종 아이콘 숫자 +1 |
-| `heartbeat` | 15초마다 | 무시(연결 유지) |
+| event | data | 언제 | 프론트 동작 |
+| --- | --- | --- | --- |
+| `snapshot` | `{ "unreadCount": 3, "participations": [ { "participationId": 17, "groupBuyId": 1, "status": "SEATED" } ] }` (진행 중인 참여만: SEATED·PAYMENT_PENDING) | 연결 직후 | 종 아이콘 숫자·진행 중 참여 반영 |
+| `notification` | `StatusEvent`: `{ "type": "notification", "groupBuyId": null, "accountId": 5, "payload": { "id": 41, "type": "SEATED", "message": "…" } }` | 새 알림 | 종 아이콘 숫자 +1 |
+| `participation` | `StatusEvent`: `payload: { "participationId": 17, "status": "PAYMENT_PENDING" }` | 내 참여 상태가 바뀜(자리 확보·결제 결과·포기·만료·취소·마감 확정/환불) | U-07·U-11·U-12 화면이 해당 조회 API를 다시 부른다 |
+| `groupbuy` | `StatusEvent`: `groupBuyId`, `payload: { "groupBuyId": 1 }` (연결된 모두에게) | 자리가 반납되어 남은 자리가 바뀜 | 상세·목록을 다시 조회 |
+| `heartbeat` | `"ping"` | 15초마다 | 무시(연결 유지) |
 
+- `data`는 JSON이다. `participation`·`notification` 이벤트는 해당 계정에게만 가고, 상태를 바꾼 트랜잭션이 **커밋된 뒤에** 나간다.
+- 한계: 앱 서버 1대 전제다. 서버가 여러 대면 다른 서버에서 일어난 변화가 오지 않으므로(ChangeDetector 미구현) 폴링이 기본이다. 자리를 받으려고 줄 서는 사람의 순번 변화(앞 사람 수)는 이벤트가 없다 — 1~2초 폴링을 유지한다.
 - SSE가 끊기면 프론트는 1.4의 폴링으로 돌아간다. 이벤트는 "다시 조회하라"는 신호이기도 하므로, 받으면 해당 조회 API를 한 번 부르면 된다.
 
 ## 13. 한눈에 보는 엔드포인트 표
@@ -500,14 +501,14 @@
 | --- | --- | --- | --- | --- |
 | U-01 | POST | `/api/auth/signup` | 누구나 | ✅ |
 | U-02 | POST | `/api/auth/login` | 누구나 | ✅ |
-| U-02 | GET | `/api/me` | USER | ⬜ |
+| U-02 | GET | `/api/me` | USER | ✅ |
 | A-02·U-09 | GET | `/api/item-types` | 누구나 | ✅ |
 | U-09 | GET | `/api/payment-methods` | 누구나 | ✅ |
 | U-03 | GET | `/api/group-buys` | 누구나 | ✅ |
 | U-04 | GET | `/api/group-buys/{id}` | 누구나 | ✅ |
 | A-02 | POST | `/api/admin/group-buys` | ADMIN | ✅ |
-| U-05 | POST·DELETE | `/api/group-buys/{id}/open-alerts` | USER | ⬜ |
-| U-05 | GET | `/api/group-buys/{id}/open-alerts/me` | USER | ⬜ |
+| U-05 | POST·DELETE | `/api/group-buys/{id}/open-alerts` | USER | ✅ |
+| U-05 | GET | `/api/group-buys/{id}/open-alerts/me` | USER | ✅ |
 | U-06 | POST | `/api/group-buys/{id}/participations` | USER | ✅ |
 | U-07 | GET | `/api/group-buys/{id}/participations/me` | USER | ✅ |
 | U-08 | DELETE | `/api/group-buys/{id}/participations/me` | USER | ✅ |
@@ -521,11 +522,11 @@
 | U-12 | GET | `/api/me/participations` | USER | ✅ |
 | U-12 | GET | `/api/participations/{pid}` | USER | ✅ |
 | U-13 | POST | `/api/participations/{pid}/cancel` | USER | ✅ |
-| U-14 | GET | `/api/me/notifications` | USER | ⬜ |
-| U-14 | GET | `/api/me/notifications/unread-count` | USER | ⬜ |
-| U-14 | POST | `/api/me/notifications/{id}/read` | USER | ⬜ |
-| U-14 | POST | `/api/me/notifications/read-all` | USER | ⬜ |
-| — | GET | `/api/sse/subscribe?token=` | USER | ⬜ |
+| U-14 | GET | `/api/me/notifications` | USER | ✅ |
+| U-14 | GET | `/api/me/notifications/unread-count` | USER | ✅ |
+| U-14 | POST | `/api/me/notifications/{id}/read` | USER | ✅ |
+| U-14 | POST | `/api/me/notifications/read-all` | USER | ✅ |
+| — | GET | `/api/sse/subscribe?token=` | USER | ✅ |
 | A-01 | GET | `/api/admin/group-buys` | ADMIN | ✅ |
 | A-04·A-05 | GET | `/api/admin/group-buys/{id}/status` | ADMIN | ✅ |
 | A-04 | GET | `/api/admin/group-buys/{id}/participants` | ADMIN | ✅ |

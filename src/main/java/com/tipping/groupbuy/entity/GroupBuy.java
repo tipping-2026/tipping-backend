@@ -79,6 +79,10 @@ public class GroupBuy extends BaseTimeEntity {
     @OneToMany(mappedBy = "groupBuy", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<Participation> participations = new ArrayList<>();
 
+    // 오픈 알림 신청도 공구의 부분(Aggregation): 공구가 만들고 공구와 함께 없어진다 (U-05).
+    @OneToMany(mappedBy = "groupBuy", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<OpenAlertSubscription> openAlerts = new ArrayList<>();
+
     // 등록 규칙: 목표 <= 정원, 오픈 < 마감, 가격 > 0 (A-02)
     public static GroupBuy create(GroupBuyCreateRequest req) {
         if (req.price() <= 0) {
@@ -137,6 +141,15 @@ public class GroupBuy extends BaseTimeEntity {
             participations.add(participation);
         }
         return participation;
+    }
+
+    // 전체가 부분을 만든다 (join과 같은 방식: 목록이 안 읽혔으면 건드리지 않고, 저장은 호출하는 쪽이 한다).
+    public OpenAlertSubscription subscribeOpenAlert(Account account) {
+        OpenAlertSubscription subscription = new OpenAlertSubscription(this, account);
+        if (Hibernate.isInitialized(openAlerts)) {
+            openAlerts.add(subscription);
+        }
+        return subscription;
     }
 
     private static String toJson(Map<String, String> values) {

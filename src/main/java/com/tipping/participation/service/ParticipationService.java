@@ -18,6 +18,7 @@ import com.tipping.participation.repository.ParticipationRepository;
 import com.tipping.participation.repository.WaitingQueueRepository;
 import com.tipping.payment.service.PaymentMethodRegistry;
 import com.tipping.payment.service.PgHealthMonitor;
+import com.tipping.push.service.StatusEventBus;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.EnumSet;
@@ -50,6 +51,7 @@ public class ParticipationService {
     private final AdmissionWorker admissionWorker;
     private final PaymentMethodRegistry paymentMethodRegistry;
     private final PgHealthMonitor pgHealthMonitor;
+    private final StatusEventBus statusEventBus;
     private final TransactionTemplate transactionTemplate;
 
     public JoinResponse join(Long accountId, Long groupBuyId) {
@@ -158,6 +160,7 @@ public class ParticipationService {
         try {
             waitingQueueRepository.admitNext(groupBuyId);
             admissionWorker.admitPending(groupBuyId);
+            statusEventBus.groupBuyChanged(groupBuyId);
         } catch (DataAccessException e) {
             // DB는 이미 반납됐다. Redis가 돌아온 뒤 대사(SeatReconciler, 구현 전)가 맞춘다.
             log.error("자리 반납 뒤 Redis 처리 실패: 공구 {}, 참여 {}", groupBuyId, participationId, e);

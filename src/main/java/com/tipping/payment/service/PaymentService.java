@@ -26,6 +26,7 @@ import com.tipping.payment.entity.PaymentResult;
 import com.tipping.payment.entity.ReleaseJob;
 import com.tipping.payment.repository.PaymentJobRepository;
 import com.tipping.push.service.NotificationService;
+import com.tipping.push.service.StatusEventBus;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -61,6 +62,7 @@ public class PaymentService {
     private final PgProperties pgProperties;
     private final PgSignature pgSignature;
     private final NotificationService notificationService;
+    private final StatusEventBus statusEventBus;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
 
@@ -125,6 +127,7 @@ public class PaymentService {
             throw new BusinessException(PaymentErrorCode.NOT_SEATED);
         }
         abandonHold(participationId);
+        publishChanged(participationId);
     }
 
     // 결제 기한(10분) 만료. PaymentExpiryScheduler가 부른다.
@@ -132,6 +135,7 @@ public class PaymentService {
         if (participationService.releaseSeat(participationId, ParticipationStatus.SEATED, ParticipationStatus.FAILED)) {
             abandonHold(participationId);
             notifyParticipant(participationId, "PARTICIPATION_FAILED", "결제 시간(10분)이 지나 자리가 반납되었습니다");
+            publishChanged(participationId);
         }
     }
 
@@ -145,6 +149,7 @@ public class PaymentService {
         }
         createReleaseIfAbsent(participationId);
         notifyParticipant(participationId, "CANCELED", "참여를 취소했습니다. 결제 보류를 해제합니다");
+        publishChanged(participationId);
     }
 
     // U-11 결제 결과 (폴링)
@@ -190,6 +195,7 @@ public class PaymentService {
                     ParticipationStatus.SEATED, ParticipationStatus.PAYMENT_PENDING, pgTxId, LocalDateTime.now()));
             if (changed != null && changed == 1) {
                 notifyConfirmed(participationId);
+                publishChanged(participationId);
                 return;
             }
             // 이미 만료·포기·취소됐는데 보류가 성공했다(R3): 돈이 잡힌 채 남지 않게 보류를 푼다
@@ -201,6 +207,7 @@ public class PaymentService {
         } else if (participationService.releaseSeat(participationId, ParticipationStatus.SEATED,
                 ParticipationStatus.FAILED)) {
             notifyParticipant(participationId, "PARTICIPATION_FAILED", "결제가 실패해 자리가 반납되었습니다");
+            publishChanged(participationId);
         }
     }
 
@@ -231,6 +238,9 @@ public class PaymentService {
             } else {
                 log.error("해제 실패(재시도 안 함): 참여 {} {}", participationId, job.getPgMessage());
             }
+        }
+        if (status == PaymentResult.SUCCESS || status == PaymentResult.FAIL) {
+            publishChanged(participationId);
         }
     }
 
@@ -265,6 +275,12 @@ public class PaymentService {
         } catch (DataIntegrityViolationException e) {
             // 동시에 다른 곳이 먼저 만들었다
         }
+    }
+
+    // 내 참여 상태가 바뀌었다고 SSE로 알린다(화면은 이 신호로 다시 조회한다)
+    private void publishChanged(Long participationId) {
+        transactionTemplate.executeWithoutResult(tx -> participationRepository.findById(participationId)
+                .ifPresent(p -> statusEventBus.participationChanged(p.getAccount().getId(), p.getId(), p.getStatus())));
     }
 
     private Participation findOwned(Long accountId, Long participationId) {

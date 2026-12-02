@@ -14,19 +14,29 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final String PREFIX = "Bearer ";
+    private static final String SSE_PATH = "/api/sse/";
 
     private final JwtProvider jwtProvider;
 
     @Override
     protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
             throws ServletException, IOException {
-        String header = req.getHeader("Authorization");
-        if (header != null && header.startsWith(PREFIX)) {
-            String token = header.substring(PREFIX.length());
-            if (jwtProvider.validate(token)) {
-                SecurityContextHolder.getContext().setAuthentication(jwtProvider.getAuthentication(token));
-            }
+        String token = resolveToken(req);
+        if (token != null && jwtProvider.validate(token)) {
+            SecurityContextHolder.getContext().setAuthentication(jwtProvider.getAuthentication(token));
         }
         chain.doFilter(req, res);
+    }
+
+    // 기본은 Authorization 헤더. SSE(EventSource)는 헤더를 못 붙이므로 /api/sse/ 경로만 쿼리 token도 받는다.
+    private String resolveToken(HttpServletRequest req) {
+        String header = req.getHeader("Authorization");
+        if (header != null && header.startsWith(PREFIX)) {
+            return header.substring(PREFIX.length());
+        }
+        if (req.getRequestURI().startsWith(SSE_PATH)) {
+            return req.getParameter("token");
+        }
+        return null;
     }
 }

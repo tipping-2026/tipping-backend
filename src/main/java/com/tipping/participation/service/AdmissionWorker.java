@@ -7,6 +7,7 @@ import com.tipping.participation.entity.Participation;
 import com.tipping.participation.repository.ParticipationRepository;
 import com.tipping.participation.repository.WaitingQueueRepository;
 import com.tipping.push.service.NotificationService;
+import com.tipping.push.service.StatusEventBus;
 import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,6 +30,7 @@ public class AdmissionWorker {
     private final ParticipationRepository participationRepository;
     private final AccountRepository accountRepository;
     private final NotificationService notificationService;
+    private final StatusEventBus statusEventBus;
     private final TransactionTemplate transactionTemplate;
 
     @Scheduled(fixedDelayString = "${tipping.admission.interval-ms:1000}")
@@ -80,6 +82,7 @@ public class AdmissionWorker {
             participation.seat(now);
             participation.markPromoted(now);
             participationRepository.save(participation);
+            statusEventBus.participationChanged(accountId, participation.getId(), participation.getStatus());
             notificationService.notify(accountId, "SEATED",
                     "차례가 되어 자리를 확보했습니다. 10분 안에 결제해 주세요: " + groupBuy.getName());
         });
