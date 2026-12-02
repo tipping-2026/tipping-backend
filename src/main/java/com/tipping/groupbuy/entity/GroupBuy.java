@@ -2,21 +2,28 @@ package com.tipping.groupbuy.entity;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.tipping.auth.entity.Account;
 import com.tipping.global.entity.BaseTimeEntity;
 import com.tipping.global.exception.BusinessException;
 import com.tipping.global.exception.CommonErrorCode;
 import com.tipping.groupbuy.dto.GroupBuyCreateRequest;
 import com.tipping.groupbuy.service.GroupBuyErrorCode;
+import com.tipping.participation.entity.Participation;
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.OneToMany;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import org.hibernate.Hibernate;
 
 @Getter
 @Entity
@@ -60,6 +67,10 @@ public class GroupBuy extends BaseTimeEntity {
     @Column(nullable = false)
     private LocalDateTime closeAt;
 
+    // 참여는 공구의 부분(Aggregation): 공구가 만들고 공구와 함께 없어진다.
+    @OneToMany(mappedBy = "groupBuy", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<Participation> participations = new ArrayList<>();
+
     // 등록 규칙: 목표 <= 정원, 오픈 < 마감, 가격 > 0 (A-02)
     public static GroupBuy create(GroupBuyCreateRequest req) {
         if (req.price() <= 0) {
@@ -98,6 +109,16 @@ public class GroupBuy extends BaseTimeEntity {
 
     public boolean isOpen(LocalDateTime now) {
         return statusAt(now) == GroupBuyStatus.OPEN;
+    }
+
+    // 전체가 부분을 만든다. 목록이 아직 안 읽혔으면(참여 폭주 때 읽지 않으려고) 목록은 건드리지 않고,
+    // 저장은 호출하는 쪽이 ParticipationRepository로 한다.
+    public Participation join(Account account, long queueNo) {
+        Participation participation = new Participation(this, account, queueNo);
+        if (Hibernate.isInitialized(participations)) {
+            participations.add(participation);
+        }
+        return participation;
     }
 
     private static String toJson(Map<String, String> values) {

@@ -3,8 +3,9 @@ package com.tipping.itemtype.service;
 import com.tipping.global.exception.BusinessException;
 import com.tipping.global.exception.CommonErrorCode;
 import com.tipping.itemtype.dto.InputField;
-import com.tipping.itemtype.entity.FollowUpRecord;
-import com.tipping.itemtype.repository.FollowUpRecordRepository;
+import com.tipping.participation.entity.FollowUpRecord;
+import com.tipping.participation.entity.Participation;
+import com.tipping.participation.repository.FollowUpRecordRepository;
 import java.util.List;
 import java.util.Map;
 
@@ -35,18 +36,18 @@ public abstract class BaseItemType implements ItemType {
 
     // final: 후처리 기록 → runFollowUp(훅) → 결과 기록. 한 번만, 실패해도 결제 확정은 유지
     @Override
-    public final void afterConfirm(Long participationId) {
-        if (followUpRecordRepository.existsByParticipationId(participationId)) {
+    public final void afterConfirm(Participation participation) {
+        if (followUpRecordRepository.existsByParticipationId(participation.getId())) {
             return;
         }
         String status;
         try {
-            runFollowUp(participationId);
+            runFollowUp(participation);
             status = "DONE";
         } catch (RuntimeException e) {
             status = "FAILED";
         }
-        followUpRecordRepository.save(new FollowUpRecord(participationId, code(), status));
+        followUpRecordRepository.save(new FollowUpRecord(participation, code(), status));
     }
 
     // 훅 기본값: 공통 항목만 (추가 입력 없음)
@@ -56,6 +57,6 @@ public abstract class BaseItemType implements ItemType {
     }
 
     // 훅 기본값: 후처리 없음 (확정 알림만)
-    protected void runFollowUp(Long participationId) {
+    protected void runFollowUp(Participation participation) {
     }
 }

@@ -1,6 +1,6 @@
 package com.tipping.itemtype.service;
 
-import com.tipping.itemtype.repository.FollowUpRecordRepository;
+import com.tipping.participation.repository.FollowUpRecordRepository;
 import org.springframework.stereotype.Component;
 
 // 처음 제공하는 물품 종류. 훅을 재정의하지 않는다.

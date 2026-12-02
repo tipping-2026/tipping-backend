@@ -1,6 +1,7 @@
 package com.tipping.itemtype.service;
 
 import com.tipping.itemtype.dto.InputField;
+import com.tipping.participation.entity.Participation;
 import java.util.List;
 import java.util.Map;
 
@@ -13,5 +14,5 @@ public interface ItemType {
 
     void validateInput(Map<String, String> values);
 
-    void afterConfirm(Long participationId);
+    void afterConfirm(Participation participation);
 }

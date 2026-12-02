@@ -1,6 +1,6 @@
-package com.tipping.itemtype.repository;
+package com.tipping.participation.repository;
 
-import com.tipping.itemtype.entity.FollowUpRecord;
+import com.tipping.participation.entity.FollowUpRecord;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface FollowUpRecordRepository extends JpaRepository<FollowUpRecord, Long> {

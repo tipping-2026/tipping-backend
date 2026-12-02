@@ -1,5 +1,6 @@
 package com.tipping.participation.service;
 
+import com.tipping.auth.repository.AccountRepository;
 import com.tipping.global.exception.BusinessException;
 import com.tipping.global.exception.CommonErrorCode;
 import com.tipping.groupbuy.entity.GroupBuy;
@@ -21,7 +22,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 // 참여하기 흐름 (QA-2 C Redis 대기열 + DB 자리)
 // 1. JoinPolicy.check → 2. Redis Lua 한 번(계정당 1건·순번·자리 차감)
-// 3. 자리를 받았으면 decreaseSeat + Participation 저장(한 트랜잭션) → 4. 실패하면 Redis 자리를 되돌림(R1)
+// 3. 자리를 받았으면 decreaseSeat + groupBuy.join으로 만든 Participation 저장(한 트랜잭션) → 4. 실패하면 Redis 자리를 되돌림(R1)
 @Service
 @RequiredArgsConstructor
 public class ParticipationService {
@@ -30,6 +31,7 @@ public class ParticipationService {
     private final WaitingQueueRepository waitingQueueRepository;
     private final ParticipationRepository participationRepository;
     private final GroupBuyRepository groupBuyRepository;
+    private final AccountRepository accountRepository;
     private final TransactionTemplate transactionTemplate;
 
     public JoinResponse join(Long accountId, Long groupBuyId) {
@@ -60,7 +62,8 @@ public class ParticipationService {
                 if (groupBuyRepository.decreaseSeat(groupBuyId) == 0) {
                     throw new BusinessException(CommonErrorCode.INTERNAL_ERROR);
                 }
-                Participation participation = new Participation(groupBuyId, accountId, result.queueNo());
+                // 참여는 공구가 만든다. 계정은 참조만 얻고(조회 없음), 공구의 참여 목록은 읽지 않는다.
+                Participation participation = groupBuy.join(accountRepository.getReferenceById(accountId), result.queueNo());
                 participation.seat(now);
                 participationRepository.save(participation);
             });
