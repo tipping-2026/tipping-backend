@@ -64,3 +64,23 @@ docker exec tipping-redis redis-cli FLUSHDB
 
 - `Participation.followUpRecord`는 역방향 `@OneToOne`이라 Hibernate가 즉시 로딩한다. **순번 조회(`getMyPosition`)처럼 `Participation`을 읽을 때마다 `follow_up_record` 조회가 쿼리 1회 더 나간다.** 참여하기(쓰기) 경로는 참여를 읽지 않아 영향이 없다.
 - 순번 조회의 `aheadCount`는 "자리를 못 받은 대기자 줄에서 내 앞 사람 수"다(Redis `waiting` ZSET 순위).
+
+## 배포 (클라우드 측정 배치)
+
+배치: **앱 서버 EC2 1대**(앱 + MySQL + Redis, 아래 compose) / **가짜 PG는 별도 EC2**(`tipping-fake-pg`) / **k6는 별도 인스턴스**. 모두 같은 리전·같은 VPC. 인스턴스 종류·크기는 배치 뷰에서 정한다.
+
+```bash
+# 앱 서버 (Docker, docker compose 필요)
+git clone <저장소> && cd tipping
+cp deploy/.env.example deploy/.env      # 모든 CHANGE_ME·주소 자리표시자를 채운다. deploy/.env는 올리지 않는다
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+curl localhost:8080/api/item-types      # 확인
+```
+
+- `deploy/docker-compose.yml`: `app`(Dockerfile 멀티스테이지, temurin 25), `mysql:8.4`, `redis:7.4`(`appendonly yes`, `appendfsync everysec`, 볼륨). MySQL·Redis는 서버 안(127.0.0.1)에만 열어 측정 스크립트가 쓴다. 외부에는 앱 8080만 연다.
+- 비밀값(`MYSQL_ROOT_PASSWORD`, `JWT_SECRET`, `TICKET_SECRET`, `PG_SHARED_SECRET`)과 PG·프론트 주소는 `deploy/.env`에만 둔다. 비어 있으면 compose가 멈춘다. `PG_SHARED_SECRET`은 가짜 PG 서버와 **같은 값**이어야 한다.
+- 주소 4개(`docs/pg-contract.md` 2절): `PG_INTERNAL_URL`(앱→PG, 사설 IP), `PG_PUBLIC_URL`(브라우저→PG 결제창), `TIPPING_CALLBACK_URL`(PG→앱, PG 서버에서 닿는 앱 주소), `FRONT_RETURN_URL`(결제 뒤 돌아갈 프론트).
+- 보안 그룹: 앱 8080은 프론트(nginx)·k6·PG 서버에서만, PG 8090은 앱·브라우저(결제창)·k6에서만, MySQL·Redis는 열지 않는다.
+- QA-2 측정 때 구현을 바꾸려면 `.env`의 `TIPPING_QUEUE`(`redis`/`db`)를 고치고 `docker compose ... up -d app`으로 앱만 다시 띄운다. 측정 절차는 `loadtest/README.md`.
+- 이미지 확인: Dockerfile을 빌드해 컨테이너로 올려 `/api/item-types`·`/api/payment-methods` 응답과 Redis AOF(`appendonly yes`, `everysec`)를 확인했다.
+

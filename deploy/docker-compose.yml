@@ -1,0 +1,69 @@
+# 서버용 compose: 앱 + MySQL + Redis (앱 서버 EC2 1대). 가짜 PG와 k6는 별도 인스턴스다.
+# 사용: cp deploy/.env.example deploy/.env  (값을 채운다)  →  docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+# 비밀값은 .env에만 둔다(저장소에 올리지 않는다). 필수 값이 비면 compose가 멈춘다.
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD를 .env에 채운다}
+      MYSQL_DATABASE: tipping
+      TZ: Asia/Seoul
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+    ports:
+      - "127.0.0.1:3306:3306"   # 서버 안에서 측정 스크립트(seed·verify)가 접속한다. 밖으로는 열지 않는다
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  redis:
+    image: redis:7.4
+    restart: unless-stopped
+    # AOF를 켜고 1초마다 fsync (QA-2 측정 조건: 두 대기열 구현 비교에서 같게 둔다)
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - redis-data:/data
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      JAVA_OPTS: ${JAVA_OPTS:--Xms512m -Xmx512m}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/tipping?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET을 .env에 채운다}
+      JWT_ACCESS_TOKEN_SECONDS: ${JWT_ACCESS_TOKEN_SECONDS:-3600}
+      TICKET_SECRET: ${TICKET_SECRET:?TICKET_SECRET을 .env에 채운다}
+      TIPPING_QUEUE: ${TIPPING_QUEUE:-redis}
+      PG_INTERNAL_URL: ${PG_INTERNAL_URL:?PG_INTERNAL_URL을 .env에 채운다}
+      PG_PUBLIC_URL: ${PG_PUBLIC_URL:?PG_PUBLIC_URL을 .env에 채운다}
+      TIPPING_CALLBACK_URL: ${TIPPING_CALLBACK_URL:?TIPPING_CALLBACK_URL을 .env에 채운다}
+      FRONT_RETURN_URL: ${FRONT_RETURN_URL:?FRONT_RETURN_URL을 .env에 채운다}
+      PG_SHARED_SECRET: ${PG_SHARED_SECRET:?PG_SHARED_SECRET을 .env에 채운다}
+
+volumes:
+  mysql-data:
+  redis-data:
