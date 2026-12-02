@@ -40,6 +40,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class ParticipationService {
 
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final long WINDOW_SECONDS = 600;
 
     private final JoinPolicy joinPolicy;
     private final WaitingQueueRepository waitingQueueRepository;
@@ -110,8 +111,20 @@ public class ParticipationService {
         }
         // 행이 아직 없다: 대기 중이거나, 자리를 받았고 입장 워커가 확정하는 중(앞 대기자가 없다)
         Long ahead = waitingQueueRepository.waitingRank(groupBuyId, accountId);
-        return new PositionResponse(null, queueNo, ahead == null ? 0 : ahead, ParticipationStatus.WAITING, -1, null, false,
+        long aheadCount = ahead == null ? 0 : ahead;
+        return new PositionResponse(null, queueNo, aheadCount, ParticipationStatus.WAITING,
+                estimateWaitSeconds(groupBuyId, aheadCount, now), null, false,
                 groupBuy.statusAt(now), groupBuy.getRemainingSeats(), now);
+    }
+
+    // 예상 대기 시간: 최근 10분 동안 이 공구에서 승격(대기하다 자리를 받음)된 속도로 (내 앞 대기자 + 나) / 속도.
+    // 승격 기록이 없으면 모른다(-1).
+    private long estimateWaitSeconds(Long groupBuyId, long aheadCount, LocalDateTime now) {
+        long promoted = participationRepository.countByGroupBuyIdAndPromotedAtAfter(groupBuyId, now.minusSeconds(WINDOW_SECONDS));
+        if (promoted == 0) {
+            return -1;
+        }
+        return (long) Math.ceil((aheadCount + 1) * (double) WINDOW_SECONDS / promoted);
     }
 
     // 대기 나가기 (U-08): 대기 중일 때만. 자리를 확보했으면 결제 포기(U-10)를 써야 한다.

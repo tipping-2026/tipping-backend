@@ -56,6 +56,9 @@ public class Participation extends BaseTimeEntity {
 
     private LocalDateTime payDeadline;
 
+    // 대기하다가 반납된 자리를 받아 승격된 시각. 직접 자리를 받았으면 null. 예상 대기 시간(승격 속도)에 쓴다.
+    private LocalDateTime promotedAt;
+
     // 결제를 시작할 때 정해지는 값 (U-09). 금액은 그때의 공구 가격이다.
     private String methodCode;
 
@@ -104,6 +107,10 @@ public class Participation extends BaseTimeEntity {
     // 이번 보류의 멱등 키 (확정·해제 작업이 이 키로 보류를 가리킨다)
     public void assignHoldKey(String holdKey) {
         this.holdKey = holdKey;
+    }
+
+    public void markPromoted(LocalDateTime now) {
+        this.promotedAt = now;
     }
 
     public void leave() {

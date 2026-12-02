@@ -269,7 +269,7 @@
   - `serverTime`: 남은 시간 계산 기준.
 - 화면 전환: `WAITING` 대기 화면 → `SEATED` 결제 화면 → (8절) → `PAYMENT_PENDING` 결과 화면.
 - 대기열에 없는 계정(나갔거나 참여한 적 없음): `404 P005`.
-- **구현 메모(B2)**: `aheadCount`는 **자리를 못 받은 대기자 줄에서 내 앞 사람 수**다(자리를 확보한 사람은 세지 않는다). 대기 중이던 사람이 자리를 받으면 입장 워커가 참여 행을 만들 때까지(최대 1초) `status`는 `WAITING`, `aheadCount`는 `0`으로 보일 수 있다. `estimatedWaitSeconds`는 아직 `-1`(모름)이다. 자리를 받으면 알림 `SEATED`가 온다.
+- **구현 메모(B2)**: `aheadCount`는 **자리를 못 받은 대기자 줄에서 내 앞 사람 수**다(자리를 확보한 사람은 세지 않는다). 대기 중이던 사람이 자리를 받으면 입장 워커가 참여 행을 만들 때까지(최대 1초) `status`는 `WAITING`, `aheadCount`는 `0`으로 보일 수 있다. `estimatedWaitSeconds`는 최근 10분 동안 이 공구에서 승격된 속도로 (내 앞 대기자 + 1) / 속도를 계산한다. 승격 기록이 없으면 `-1`(모름)이다(참여하기 응답의 `estimatedWaitSeconds`는 계속 `-1`). 자리를 받으면 알림 `SEATED`가 온다.
 
 ### DELETE /api/group-buys/{groupBuyId}/participations/me ✅ (U-08 대기 나가기)
 

@@ -76,7 +76,9 @@ public class AdmissionWorker {
             }
             GroupBuy groupBuy = groupBuyRepository.findById(groupBuyId).orElseThrow();
             Participation participation = groupBuy.join(accountRepository.getReferenceById(accountId), queueNo);
-            participation.seat(LocalDateTime.now());
+            LocalDateTime now = LocalDateTime.now();
+            participation.seat(now);
+            participation.markPromoted(now);
             participationRepository.save(participation);
             notificationService.notify(accountId, "SEATED",
                     "차례가 되어 자리를 확보했습니다. 10분 안에 결제해 주세요: " + groupBuy.getName());

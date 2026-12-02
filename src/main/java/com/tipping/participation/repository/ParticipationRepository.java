@@ -26,6 +26,8 @@ public interface ParticipationRepository extends JpaRepository<Participation, Lo
     @EntityGraph(attributePaths = "groupBuy")
     List<Participation> findByAccountIdOrderByIdDesc(Long accountId);
 
+    long countByGroupBuyIdAndPromotedAtAfter(Long groupBuyId, LocalDateTime after);
+
     List<Participation> findByGroupBuyIdAndStatus(Long groupBuyId, ParticipationStatus status);
 
     List<Participation> findByStatusAndPayDeadlineBefore(ParticipationStatus status, LocalDateTime time, Pageable page);
