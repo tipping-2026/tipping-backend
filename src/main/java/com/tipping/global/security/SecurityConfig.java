@@ -48,7 +48,7 @@ public class SecurityConfig {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        // 관리 포트(8081)의 actuator(health·prometheus)는 JWT 없이 연다. 관리 포트 요청도 이 체인을 지나기 때문이다.
+                        // 관리 포트(8081)는 JWT 없이 연다(노출된 actuator는 health·prometheus뿐). 관리 포트 요청도 이 체인을 지나기 때문이다.
                         // 앱 포트(8080)로 온 /actuator/** 는 이 규칙에 맞지 않아 아래 anyRequest 규칙(401)을 받는다 (MonitoringTest)
                         .requestMatchers(this::isManagementPortRequest).permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
@@ -73,11 +73,11 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
-    // 관리 포트(MANAGEMENT_PORT, 앱 포트와 달라야 한다)로 들어온 /actuator/** 요청인가. 실제 포트는 서버가 뜬 뒤 local.management.port로 알 수 있다
+    // 관리 포트(MANAGEMENT_PORT, 앱 포트와 달라야 한다)로 들어온 요청인가. 실제 포트는 서버가 뜬 뒤 local.management.port로 알 수 있다.
+    // 이 포트는 actuator만 서빙하므로 경로를 가리지 않고 연다: 노출 안 된 경로가 401이 아니라 404를 받게 한다.
     private boolean isManagementPortRequest(HttpServletRequest request) {
         Integer managementPort = environment.getProperty("local.management.port", Integer.class);
-        return managementPort != null && request.getLocalPort() == managementPort
-                && request.getRequestURI().startsWith("/actuator/");
+        return managementPort != null && request.getLocalPort() == managementPort;
     }
 
     private void write(HttpServletResponse res, ErrorCode code) throws IOException {
