@@ -18,6 +18,9 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # 러너 기본 시간대는 UTC. 테스트가 DB 시각(serverTimezone=Asia/Seoul)과 JVM 시각을 함께 쓰므로 로컬(KST)과 맞춘다.
+      TZ: Asia/Seoul
     # 로컬 docker-compose.yml과 같은 이미지·포트. 테스트는 localhost:3307(MySQL)·6380(Redis)을 쓴다.
     services:
       mysql:
