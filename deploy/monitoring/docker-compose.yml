@@ -1,0 +1,50 @@
+# 모니터링 스택 (Test Node = k6를 돌리는 서버에서 띄운다): Prometheus + Grafana.
+# 앱 서버(deploy/docker-compose.yml)의 지표를 긁고, k6의 결과를 remote write로 받아 한 대시보드(Grafana)에서 본다.
+# 사용: cp .env.example .env  (APP_HOST 등을 채운다)  →  docker compose --env-file .env up -d
+# 포트: Prometheus 9090(k6가 localhost로 쓴다), Grafana 3000(브라우저). 둘 다 보안 그룹에서 내 IP만 연다.
+services:
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    restart: unless-stopped
+    # 설정 파일의 ${APP_HOST} 같은 자리를 시작할 때 환경변수 값으로 바꾼다 (prometheus-entrypoint.sh)
+    entrypoint: ["/bin/sh", "/etc/prometheus/prometheus-entrypoint.sh"]
+    command:
+      - "--config.file=/tmp/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=7d"
+      - "--web.enable-remote-write-receiver"   # k6가 -o experimental-prometheus-rw 로 여기에 쓴다
+    environment:
+      APP_HOST: ${APP_HOST:?APP_HOST를 .env에 채운다 (앱 서버 사설 IP)}
+      MANAGEMENT_PORT: ${MANAGEMENT_PORT:-8081}
+      NODE_EXPORTER_PORT: ${NODE_EXPORTER_PORT:-9100}
+      TZ: Asia/Seoul
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml.template:ro
+      - ./prometheus-entrypoint.sh:/etc/prometheus/prometheus-entrypoint.sh:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD를 .env에 채운다}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"        # 보기만 되는 익명 접속 (측정 화면 공유용). 편집은 admin 로그인
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/tipping-load.json
+      GF_USERS_DEFAULT_THEME: light
+      TZ: Asia/Seoul
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+
+volumes:
+  prometheus-data:
+  grafana-data:

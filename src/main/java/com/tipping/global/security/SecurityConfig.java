@@ -9,11 +9,13 @@ import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
 import io.swagger.v3.oas.annotations.info.Info;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -36,6 +38,7 @@ public class SecurityConfig {
 
     private final JwtProvider jwtProvider;
     private final ObjectMapper objectMapper;
+    private final Environment environment;
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
@@ -45,6 +48,9 @@ public class SecurityConfig {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // 관리 포트(8081)의 actuator(health·prometheus)는 JWT 없이 연다. 관리 포트 요청도 이 체인을 지나기 때문이다.
+                        // 앱 포트(8080)로 온 /actuator/** 는 이 규칙에 맞지 않아 아래 anyRequest 규칙(401)을 받는다 (MonitoringTest)
+                        .requestMatchers(this::isManagementPortRequest).permitAll()
                         .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/api/auth/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/group-buys", "/api/group-buys/*").permitAll()
@@ -65,6 +71,13 @@ public class SecurityConfig {
     @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
+    }
+
+    // 관리 포트(MANAGEMENT_PORT, 앱 포트와 달라야 한다)로 들어온 /actuator/** 요청인가. 실제 포트는 서버가 뜬 뒤 local.management.port로 알 수 있다
+    private boolean isManagementPortRequest(HttpServletRequest request) {
+        Integer managementPort = environment.getProperty("local.management.port", Integer.class);
+        return managementPort != null && request.getLocalPort() == managementPort
+                && request.getRequestURI().startsWith("/actuator/");
     }
 
     private void write(HttpServletResponse res, ErrorCode code) throws IOException {

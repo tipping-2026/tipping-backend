@@ -77,6 +77,13 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 curl localhost:8080/api/item-types      # 확인
 ```
 
+- **GHCR 이미지로 띄우기(서버 권장)**: CI가 `main`에서 올린 `ghcr.io/tipping-2026/tipping-backend:<APP_TAG>`를 받는다. 소스를 서버에 빌드하지 않는다. `.env`의 `APP_TAG`는 `latest` 또는 `sha-<짧은 커밋 해시>`(고정하려면 후자).
+  ```bash
+  docker compose -f deploy/docker-compose.yml --env-file deploy/.env pull app
+  docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d
+  ```
+  패키지가 비공개면 먼저 `docker login ghcr.io`. 로컬에서 소스로 직접 빌드할 때만 `up -d --build`를 쓴다.
+- 앱 컨테이너는 `TZ=Asia/Seoul`로 뜬다(MySQL과 같은 시계). UTC 호스트에서 JVM 시계가 달라 시간 판단이 어긋나는 것을 막는다.
 - `deploy/docker-compose.yml`: `app`(Dockerfile 멀티스테이지, temurin 25), `mysql:8.4`, `redis:7.4`(`appendonly yes`, `appendfsync everysec`, 볼륨). MySQL·Redis는 서버 안(127.0.0.1)에만 열어 측정 스크립트가 쓴다. 외부에는 앱 8080만 연다.
 - 비밀값(`MYSQL_ROOT_PASSWORD`, `JWT_SECRET`, `TICKET_SECRET`, `PG_SHARED_SECRET`)과 PG·프론트 주소는 `deploy/.env`에만 둔다. 비어 있으면 compose가 멈춘다. `PG_SHARED_SECRET`은 가짜 PG 서버와 **같은 값**이어야 한다.
 - 주소 4개(`docs/pg-contract.md` 2절): `PG_INTERNAL_URL`(앱→PG, 사설 IP), `PG_PUBLIC_URL`(브라우저→PG 결제창), `TIPPING_CALLBACK_URL`(PG→앱, PG 서버에서 닿는 앱 주소), `FRONT_RETURN_URL`(결제 뒤 돌아갈 프론트).
@@ -84,6 +91,45 @@ curl localhost:8080/api/item-types      # 확인
 - QA-2 측정 때 구현을 바꾸려면 `.env`의 `TIPPING_QUEUE`(`redis`/`db`)를 고치고 `docker compose ... up -d app`으로 앱만 다시 띄운다. 측정 절차는 `loadtest/README.md`.
 - 이미지 확인: Dockerfile을 빌드해 컨테이너로 올려 `/api/item-types`·`/api/payment-methods` 응답과 Redis AOF(`appendonly yes`, `everysec`)를 확인했다.
 
+
+## 모니터링 (측정 중 응답 시간·서버 상태를 Grafana 한 화면으로)
+
+측정(k6 부하 시험) 때 k6가 본 응답 시간과 앱·DB 풀·JVM·서버 상태를 한 대시보드에서 본다. 구성은 세 조각이다.
+
+| 어디서 | 무엇 | 포트 |
+| --- | --- | --- |
+| 앱 서버 | 앱의 지표 엔드포인트 `/actuator/prometheus` (관리 포트로 분리, 앱 8080과 다르다) | **8081** |
+| 앱 서버 | `node-exporter` (호스트 CPU·메모리·디스크·네트워크, `deploy/docker-compose.yml`에 포함) | **9100** |
+| Test Node (k6 서버) | Prometheus (앱·호스트를 5초마다 긁고 k6 결과를 remote write로 받는다. 보존 7일) | **9090** |
+| Test Node (k6 서버) | Grafana (대시보드 "티핑 부하 측정"이 자동으로 올라온다) | **3000** |
+
+```bash
+# 1) 앱 서버: 이미 올린 compose에 8081과 node-exporter가 들어 있다 (deploy/.env의 MANAGEMENT_PORT 기본 8081)
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+curl localhost:8081/actuator/prometheus | grep tipping_      # 확인
+
+# 2) Test Node: 모니터링 스택
+cd deploy/monitoring
+cp .env.example .env           # APP_HOST=앱 서버 사설 IP, GRAFANA_ADMIN_PASSWORD를 채운다 (.env는 올리지 않는다)
+docker compose --env-file .env up -d
+# Prometheus 타깃 확인: http://localhost:9090/targets (tipping-app, node가 UP)
+# Grafana: http://<Test Node>:3000  (보기는 비밀번호 없이, 편집은 admin 로그인)
+
+# 3) k6 결과를 같은 화면에 보내기: loadtest/README.md 8절
+```
+
+- **보안 그룹**: 8081·9100은 Test Node(Prometheus)에서만 연다. 인터넷에 열지 않는다(지표 엔드포인트에는 JWT가 없다). 9090·3000도 내 IP만 연다. 앱 8080 쪽 인증 규칙은 바뀌지 않았다: 8080의 `/actuator/**`는 401이다.
+- 앱 서버와 Test Node가 다른 인스턴스이므로 `APP_HOST`는 같은 VPC의 사설 IP를 쓴다. `MANAGEMENT_PORT`는 앱 포트(8080)와 달라야 한다(같게 하면 지표가 막힌다).
+- 앱이 내는 사용자 지표(5초마다 집계 쿼리 2번으로 갱신, 요청 경로에서는 DB를 치지 않는다):
+
+| 지표 | 뜻 |
+| --- | --- |
+| `tipping_payment_jobs{type,status}` | 결제 작업 수. `type`=HOLD·CAPTURE·RELEASE, `status`=PENDING·SENT·UNKNOWN·SUCCESS·FAIL. PENDING·SENT·UNKNOWN이 쌓이면 결제 작업이 밀리는 것 |
+| `tipping_participations{status}` | 참여 수. `SEATED`는 자리를 받고 결제 보류 전(결제 대기), `PAYMENT_PENDING`은 보류 성공 후 마감 대기, `WAITING`은 대기 |
+| `tipping_pg_available` | 결제대행사 상태. 1 정상, 0 장애로 결제 진입을 막는 중 |
+
+- 갱신 주기는 `tipping.metrics.refresh-ms`(기본 5000)로 바꾼다. 구현은 `com.tipping.global.metrics.TippingMetrics`.
+- 대시보드는 `deploy/monitoring/grafana/dashboards/tipping-load.json`이다. 위쪽 "측정 회차"는 k6 `--tag testid=<회차>` 값이다.
 
 ## CI/CD
 

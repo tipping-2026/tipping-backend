@@ -23,3 +23,13 @@ jwt:
 tipping:
   scheduling:
     enabled: false   # 스케줄러는 테스트가 직접 부른다
+
+# main application.yml을 덮어쓰므로 관측 설정을 같게 둔다 (MonitoringTest가 관리 포트를 port=0으로 바꿔 띄운다)
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    tags:
+      application: tipping-backend
