@@ -165,3 +165,43 @@ k6 run -o experimental-prometheus-rw --tag testid=s1a-redis-1   -e BASE_URL=http
 - Docker로 돌릴 때: `docker run --rm --network host -e K6_PROMETHEUS_RW_SERVER_URL -e K6_PROMETHEUS_RW_TREND_STATS -v "$PWD/loadtest:/lt" grafana/k6:1.0.0 run -o experimental-prometheus-rw --tag testid=... ... /lt/k6/s1a.js`
 - Prometheus가 꺼져 있어도 k6는 요약을 만들지만 remote write 오류 로그가 나온다. 측정 전에 `curl localhost:9090/-/ready`로 확인한다.
 - 대시보드의 앱·서버 패널은 k6와 무관하게 Prometheus가 앱 서버(8081, 9100)를 긁어 채운다.
+
+## 9. QA-3 결제대행사 장애 격리
+
+앱 EC2는 앱·MySQL·Redis, PG EC2는 검증용 원장, Test Node는 k6와 모니터링을 실행한다. 아래 명령은 앱 API, 가짜 PG 관리 API, 측정용 MySQL에 접근할 수 있는 Test Node에서 실행한다. 앱 EC2에서 MySQL을 루프백에 바인딩했으면 Test Node의 SSH 포트 포워딩으로 접속한다. DB는 측정용 인스턴스를 사용한다. PG 원장 초기화는 해당 PG의 보류와 원장을 모두 비우므로 QA-3 전용 인스턴스로 실행한다.
+
+### 한 번 준비
+
+MySQL CLI, Bash, curl, jq, k6를 설치하고 측정용 계정 3,000개를 만든다. 앱과 같은 JWT 키로 토큰을 만들고, 결제대행사 서명 키를 환경에서 제공한다. 클라우드 회차는 앱 1대와 별도 PG·Test Node에서 실행하고 동일한 앱 커밋 또는 이미지 태그와 회차별 입력을 기록한다.
+
+```bash
+export DB_HOST=127.0.0.1 DB_PORT=3306 DB_NAME=tipping DB_USER=root
+export BASE_URL=http://APP_PRIVATE_IP:8080 PG_URL=http://PG_PRIVATE_IP:8090
+# MYSQL_PWD, JWT_SECRET, PG_SHARED_SECRET은 배포 환경과 일치시킨다.
+bash loadtest/scripts/seed-accounts.sh 3000 1001
+./gradlew generateTokens -Pfrom=1001 -Pto=4000 -Pout=loadtest/tokens.txt
+```
+
+### 회차 실행
+
+1. 결제 흐름을 시작하기 전 PG가 정상인지 확인한다. 이전 회차가 있으면 전용 PG·DB·Redis에서 §리셋을 실행한다.
+2. 시드는 마감 공구 20개, 결제 보류 1,000건을 만든다. 성사 공구 14개와 무산 6개를 섞고 PG에 동일한 보류를 만든다.
+3. 자동 실행은 시나리오 시작을 기다렸다가 마감을 시작한다. 평소 조회·참여 트래픽을 유지하면서 PG에 지연, 무응답, 복구를 차례로 적용한다. 50명의 결제 요청과 재시도, 앱의 결과 알림까지 확인한다.
+
+```bash
+bash loadtest/scripts/qa3-seed.sh
+bash loadtest/scripts/qa3-run.sh qa3-1
+# 선택: K6_OUTPUT=experimental-prometheus-rw bash loadtest/scripts/qa3-run.sh qa3-1
+```
+
+K6는 지연·무응답 구간의 조회와 참여 p99를 분리한다. PG 복구 로그의 시각부터 120초 동안 1초 간격으로 DB를 읽는다. 마감 확정·해제와 보류 확인이 완료됐고 각 참여의 알림이 생성된 첫 시점을 기록한다. PG 원장과 티핑 DB에서 이중 보류, 정원 초과, PG와 DB의 확정·해제 건수를 대조한다.
+
+`results/qa3-1/`에 k6 요약, 이벤트 로그, 정리 시계열, 검증 JSON, 발표에 붙일 표(`report.md`)가 생긴다. 시험 실패와 목표 미달은 종료 코드에 반영된다. 같은 커밋·구성으로 `qa3-2`, `qa3-3`까지 반복한다. 축소판은 환경변수 `QA3_GROUPS`, `QA3_PER_GROUP`, `QA3_FAIL_GROUPS`, `PAY_USERS`, `PRE_S`, `SLOW_S`, `DROP_S`, `POST_S`를 조정한다.
+
+### 리셋
+
+```bash
+REDIS_HOST=127.0.0.1 REDIS_PORT=6379 bash loadtest/scripts/qa3-reset.sh
+```
+
+위 명령은 앱 EC2의 측정 DB·Redis와 전용 가짜 PG를 대상으로 실행한다. DB에 QA-3 계정 시드는 남겨 두고, 대기열 키는 해당 회차의 공구 ID만 삭제한다. 앱의 PG 헬스 체크가 정상으로 돌아온 뒤 다음 회차를 시드한다.

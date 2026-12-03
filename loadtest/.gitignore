@@ -1,2 +1,8 @@
 tokens*.txt
 results/*.json
+results/*.txt
+results/*.log
+results/*.csv
+results/*.tsv
+results/*.env
+results/*/
