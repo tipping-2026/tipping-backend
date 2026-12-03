@@ -23,6 +23,7 @@ public class RedisWaitingQueueRepository implements WaitingQueueRepository {
     private final DefaultRedisScript<List> enqueueScript;
     private final DefaultRedisScript<Long> admitNextScript;
     private final DefaultRedisScript<Long> popAdmittedScript;
+    private final DefaultRedisScript<Long> removeEndedScript;
 
     public RedisWaitingQueueRepository(StringRedisTemplate redis) {
         this.redis = redis;
@@ -35,6 +36,9 @@ public class RedisWaitingQueueRepository implements WaitingQueueRepository {
         this.popAdmittedScript = new DefaultRedisScript<>();
         this.popAdmittedScript.setLocation(new ClassPathResource("scripts/popAdmitted.lua"));
         this.popAdmittedScript.setResultType(Long.class);
+        this.removeEndedScript = new DefaultRedisScript<>();
+        this.removeEndedScript.setLocation(new ClassPathResource("scripts/removeEnded.lua"));
+        this.removeEndedScript.setResultType(Long.class);
     }
 
     // Lua 한 번: 자리 키가 없으면 capacity로 채움 → ZADD NX(계정당 1건) → 순번, 남은 자리 > 0이면 차감
@@ -70,6 +74,13 @@ public class RedisWaitingQueueRepository implements WaitingQueueRepository {
     public void remove(Long groupBuyId, Long accountId) {
         redis.opsForZSet().remove(queueKey(groupBuyId), String.valueOf(accountId));
         redis.opsForZSet().remove(waitingKey(groupBuyId), String.valueOf(accountId));
+    }
+
+    // 끝난 참여가 남긴 줄 항목만 지운다(Lua 한 번: 현재 순번이 queueNo일 때만)
+    @Override
+    public void removeEnded(Long groupBuyId, Long accountId, long queueNo) {
+        redis.execute(removeEndedScript, List.of(queueKey(groupBuyId), waitingKey(groupBuyId)),
+                String.valueOf(accountId), String.valueOf(queueNo));
     }
 
     // DB 확정이 실패했을 때 Redis 자리를 되돌린다 (R1)

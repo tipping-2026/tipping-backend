@@ -46,7 +46,7 @@ public class EventTicket extends BaseItemType {
 
     @Override
     public List<InputField> inputFields() {
-        return List.of(new InputField("eventAt", "ADMIN", "DATETIME", null, true));
+        return List.of(new InputField("eventAt", "행사 일시", "ADMIN", "DATETIME", null, true));
     }
 
     // 훅: 입장 코드를 발급해 참여자에게 알린다
@@ -55,7 +55,7 @@ public class EventTicket extends BaseItemType {
         String eventAt = eventAt(participation.getGroupBuy().getItemValues());
         notificationService.notify(participation.getAccount().getId(), "FOLLOW_UP",
                 "입장 코드: " + issueCode(participation.getId()) + (eventAt == null ? "" : " (행사 일시: " + eventAt + ")")
-                        + " — " + participation.getGroupBuy().getName());
+                        + " — " + participation.getGroupBuy().getName(), participation.getGroupBuy().getId());
     }
 
     // 참여 ID로 만든 입장 코드 (QR에 담는 값)

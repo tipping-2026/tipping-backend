@@ -331,12 +331,12 @@ public class PaymentService {
         Participation p = participationRepository.findWithGroupBuyById(participationId).orElseThrow();
         transactionTemplate.executeWithoutResult(tx -> notificationService.notify(accountIdOf(participationId),
                 "PARTICIPATION_CONFIRMED", "참여가 확정되었습니다 (" + p.getGroupBuy().getCapacity() + "명 중 "
-                        + confirmedOrder(p) + "번째): " + p.getGroupBuy().getName()));
+                        + confirmedOrder(p) + "번째): " + p.getGroupBuy().getName(), p.getGroupBuy().getId()));
     }
 
     private void notifyParticipant(Long participationId, String type, String message) {
-        transactionTemplate.executeWithoutResult(tx ->
-                notificationService.notify(accountIdOf(participationId), type, message));
+        transactionTemplate.executeWithoutResult(tx -> notificationService.notify(accountIdOf(participationId), type,
+                message, participationRepository.findGroupBuyId(participationId).orElse(null)));
     }
 
     private Long accountIdOf(Long participationId) {

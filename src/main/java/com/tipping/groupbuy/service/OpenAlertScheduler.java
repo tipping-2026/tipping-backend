@@ -49,10 +49,12 @@ public class OpenAlertScheduler {
             for (OpenAlertSubscription s : due) {
                 String name = s.getGroupBuy().getName();
                 if (open) {
-                    notificationService.notify(s.getAccount().getId(), "OPEN", "신청한 공동구매가 열렸습니다: " + name);
+                    notificationService.notify(s.getAccount().getId(), "OPEN", "신청한 공동구매가 열렸습니다: " + name,
+                            s.getGroupBuy().getId());
                     s.markOpenNotified(now);
                 } else {
-                    notificationService.notify(s.getAccount().getId(), "OPEN_SOON", "1분 뒤 공동구매가 열립니다: " + name);
+                    notificationService.notify(s.getAccount().getId(), "OPEN_SOON", "1분 뒤 공동구매가 열립니다: " + name,
+                            s.getGroupBuy().getId());
                     s.markSoonNotified(now);
                 }
             }

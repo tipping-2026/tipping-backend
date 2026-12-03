@@ -15,7 +15,23 @@ import org.springframework.data.repository.query.Param;
 
 public interface ParticipationRepository extends JpaRepository<Participation, Long> {
 
-    Optional<Participation> findByGroupBuyIdAndAccountId(Long groupBuyId, Long accountId);
+    // 이 공구에서 이 계정의 가장 최근 참여(끝난 뒤 다시 참여했으면 새 행)
+    Optional<Participation> findFirstByGroupBuyIdAndAccountIdOrderByIdDesc(Long groupBuyId, Long accountId);
+
+    default Optional<Participation> findByGroupBuyIdAndAccountId(Long groupBuyId, Long accountId) {
+        return findFirstByGroupBuyIdAndAccountIdOrderByIdDesc(groupBuyId, accountId);
+    }
+
+    // 지금 줄 항목(순번)에 해당하는 참여. 순번은 참여마다 다르다.
+    Optional<Participation> findByGroupBuyIdAndAccountIdAndQueueNo(Long groupBuyId, Long accountId, long queueNo);
+
+    @Query("""
+            select p.status from Participation p
+            where p.groupBuy.id = :groupBuyId and p.account.id = :accountId and p.queueNo = :queueNo
+            """)
+    Optional<ParticipationStatus> findQueueEntryStatus(@Param("groupBuyId") Long groupBuyId,
+                                                      @Param("accountId") Long accountId,
+                                                      @Param("queueNo") long queueNo);
 
     @EntityGraph(attributePaths = "groupBuy")
     Optional<Participation> findWithGroupBuyByIdAndAccountId(Long id, Long accountId);

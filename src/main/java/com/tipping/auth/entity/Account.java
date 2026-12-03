@@ -55,7 +55,11 @@ public class Account extends BaseTimeEntity {
 
     // 계정이 알림을 만든다. 저장은 호출하는 쪽이 NotificationRepository로 한다.
     public Notification notify(String type, String message) {
-        Notification notification = new Notification(this, type, message);
+        return notify(type, message, null);
+    }
+
+    public Notification notify(String type, String message, Long groupBuyId) {
+        Notification notification = new Notification(this, type, message, groupBuyId);
         if (Hibernate.isInitialized(notifications)) {
             notifications.add(notification);
         }

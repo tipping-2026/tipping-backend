@@ -87,4 +87,17 @@ class MonitoringTest {
             assertThat(e.getStatusCode().value()).isIn(401, 404);
         }
     }
+
+    @Test
+    void 관리_포트의_노출_안_된_경로는_500이_아니라_404다() {
+        RestClient management = RestClient.create("http://localhost:" + managementPort);
+        for (String path : new String[] {"/actuator/env", "/없는-경로"}) {
+            try {
+                management.get().uri(path).retrieve().toBodilessEntity();
+                throw new AssertionError("노출 안 된 경로가 열려 있다: " + path);
+            } catch (HttpClientErrorException e) {
+                assertThat(e.getStatusCode().value()).isEqualTo(404);
+            }
+        }
+    }
 }
