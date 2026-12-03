@@ -51,9 +51,9 @@ export JWT_SECRET=<앱과 같은 값> JWT_ACCESS_TOKEN_SECONDS=86400
 
 ```bash
 # 0) 앱을 해당 구현으로 재시작: TIPPING_QUEUE=redis|db, SPRING_PROFILES_ACTIVE=loadtest
-# 1) 새 공구 두 개: 워밍업용, 측정용 (정원 1,000, 목표 500 예시)
-WARM=$(loadtest/scripts/new-group-buy.sh 1000 500 "[loadtest] warmup")
-GB=$(loadtest/scripts/new-group-buy.sh 1000 500 "[loadtest] S1a redis")
+# 1) 새 공구 두 개: 워밍업용, 측정용 (기본값은 품질 시나리오 그대로: 정원 50, 목표 30)
+WARM=$(loadtest/scripts/new-group-buy.sh 50 30 "[loadtest] warmup")
+GB=$(loadtest/scripts/new-group-buy.sh 50 30 "[loadtest] S1a redis")
 
 # 2) 워밍업 1회 (다른 공구). 결과는 버린다
 k6 run -e BASE_URL=http://<앱>:8080 -e GROUP_BUY_ID=$WARM -e TOKENS_FILE=loadtest/tokens.txt loadtest/k6/warmup.js
@@ -86,6 +86,29 @@ loadtest/scripts/verify.sh $GB
 - **S3 멈춤 조건**: 계단마다 요청에 `step` 태그를 달고, 계단별 `p(99) < 500ms`와 `http_req_failed rate==0`을 임계값(`abortOnFail`)으로 둔다. 어느 하나가 깨지면 k6가 그 계단에서 중단한다. **한계점 = 중단된 계단의 바로 앞 계단의 초당 요청 수**이다(결과 JSON의 `http_req_duration{step:N}`, `http_req_failed{step:N}`).
 - S3는 계정 2,000개를 돌려 쓰므로 누적 요청이 2,000을 넘으면 같은 계정이 다시 누르는 경로가 섞인다. 첫 참여 경로로만 재려면 계정을 늘려 시드한다: `seed-accounts.sh 20000`, `generateTokens -Pto=21000`.
 - k6를 Docker로 돌리면: `docker run --rm -v "$PWD/loadtest:/lt" grafana/k6 run -e BASE_URL=... -e GROUP_BUY_ID=... -e TOKENS_FILE=/lt/tokens.txt --summary-export=/lt/results/x.json /lt/k6/s1a.js`
+
+### 결과 읽는 법: 응답 시간을 나눠 본다
+
+k6 요약(`--summary-export`)에는 전체 `http_req_duration`(p99 포함)과 함께 **응답의 `status`와 첫 참여/다시 누름으로 나눈 응답 시간**이 들어 있다.
+
+| 지표 | 뜻 |
+| --- | --- |
+| `join_first_seated` | 자리를 받은 첫 참여. **DB 참여 확정(직렬 구간)을 지나는 요청은 이것뿐이다** |
+| `join_first_waiting` | 자리를 못 받은 첫 참여. 줄 서기(Redis 또는 DB 대기열)와 공구 조회·위험 등급 조회만 한다 |
+| `join_repeat_seated`, `join_repeat_waiting` | 같은 계정이 다시 누른 요청(멱등 경로, 읽기) |
+
+- **참여 확정(`group_buy.remaining_seats` 조건부 UPDATE + `participation` INSERT)은 Redis·DB 두 대기열 구현의 공통 비용이다.** 자리를 받은 요청(정원 수, 기본 50건)만 이 구간을 지나고, 나머지(대기·다시 누름)는 지나지 않는다. 그래서 전체 p99는 이 50건의 응답 시간에 영향을 받을 수 있다. 두 구현의 **줄 서기 비용**을 비교하려면 `join_first_waiting`(대기 요청)을, 전체 체감은 전체 p99를 함께 본다.
+- 같은 공구의 확정은 `remaining_seats` 한 행의 락 때문에 직렬화되고, 커밋마다 디스크 flush(`innodb_flush_log_at_trx_commit`, `sync_binlog`)가 일어난다. 이 설정은 두 구현에 같은 값으로 두고 기록한다.
+
+### 참여 경로의 DB 쿼리 수 (`JoinQueryCountTest`가 고정한다)
+
+| 경우 | 쿼리 수 | 내용 |
+| --- | --- | --- |
+| 자리를 못 받음 | 2 | 공구 조회, 위험 등급 조회 (+ 대기열 Lua 1회, DB 대기열이면 INSERT IGNORE·seats 조회 등 4쿼리 안팎) |
+| 자리를 받음 | 4 | 공구 조회, 위험 등급 조회, 참여 확정(`decreaseSeat` UPDATE + `participation` INSERT) |
+| 다시 누름(이미 참여) | 최대 4 | 공구 조회, 위험 등급 조회, 참여 조회(+ 역방향 OneToOne 후처리 기록 조회 1회) |
+
+위험 등급 조회(`risk_grade` UNIQUE 인덱스 한 번)는 오픈 순간 확인 문제 검사(U-15)의 실제 경로라서 캐시 없이 그대로 둔다. 두 구현이 같다.
 
 ## 5. 측정 뒤 정확성 확인 (R1)
 

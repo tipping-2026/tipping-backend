@@ -6,7 +6,7 @@
 // 주의: 계정 수(기본 2,000)보다 요청이 많아지면 같은 계정이 다시 누르게 된다. 처음 참여하는 경로를 계속 재려면
 //       계정을 늘려 시드한다(loadtest/scripts/seed-accounts.sh 20000 / generateTokens -Pto=21000).
 import exec from 'k6/execution';
-import { join, tokenFor, summaryTrendStats } from './lib.js';
+import { join, tokenFor, isFirstPress, summaryTrendStats } from './lib.js';
 
 const START_RATE = Number(__ENV.START_RATE || 100);
 const STEP_RATE = Number(__ENV.STEP_RATE || 100);
@@ -43,5 +43,6 @@ export const options = {
 
 export default function () {
   const step = Math.floor(exec.instance.currentTestRunDuration / (STEP_SECONDS * 1000));
-  join(tokenFor(exec.scenario.iterationInTest), { step: String(step) });
+  const i = exec.scenario.iterationInTest;
+  join(tokenFor(i), { step: String(step) }, isFirstPress(i));
 }
