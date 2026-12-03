@@ -7,6 +7,7 @@ import com.tipping.global.exception.BusinessException;
 import com.tipping.push.dto.NotificationResponse;
 import com.tipping.push.dto.StatusEvent;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -29,9 +30,19 @@ public class NotificationService {
 
     @Transactional
     public void notify(Long accountId, String type, String message) {
-        Notification saved = notificationRepository.save(accountRepository.getReferenceById(accountId).notify(type, message));
-        statusEventBus.publish(new StatusEvent("notification", null, accountId,
-                Map.of("id", saved.getId(), "type", type, "message", message)));
+        notify(accountId, type, message, null);
+    }
+
+    // groupBuyId: 알림이 가리키는 공구(없으면 null). 알림 응답과 SSE payload에 실린다.
+    @Transactional
+    public void notify(Long accountId, String type, String message, Long groupBuyId) {
+        Notification saved = notificationRepository
+                .save(accountRepository.getReferenceById(accountId).notify(type, message, groupBuyId));
+        Map<String, Object> payload = new HashMap<>(Map.of("id", saved.getId(), "type", type, "message", message));
+        if (groupBuyId != null) {
+            payload.put("groupBuyId", groupBuyId);
+        }
+        statusEventBus.publish(new StatusEvent("notification", null, accountId, payload));
     }
 
     @Transactional(readOnly = true)

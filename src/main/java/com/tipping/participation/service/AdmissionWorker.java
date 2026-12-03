@@ -84,7 +84,7 @@ public class AdmissionWorker {
             participationRepository.save(participation);
             statusEventBus.participationChanged(accountId, participation.getId(), participation.getStatus());
             notificationService.notify(accountId, "SEATED",
-                    "차례가 되어 자리를 확보했습니다. 10분 안에 결제해 주세요: " + groupBuy.getName());
+                    "차례가 되어 자리를 확보했습니다. 10분 안에 결제해 주세요: " + groupBuy.getName(), groupBuyId);
         });
     }
 }

@@ -62,7 +62,7 @@ public class GroupBuyService {
     private GroupBuySummaryResponse summary(GroupBuy g, LocalDateTime now) {
         return new GroupBuySummaryResponse(g.getId(), g.getName(), g.getPrice(), g.getCapacity() - g.getRemainingSeats(),
                 g.getTargetCount(), g.getCapacity(), g.getOpenAt(), g.statusAt(now), g.getItemTypeCode(),
-                itemTypeRegistry.get(g.getItemTypeCode()).name(), g.getCloseAt());
+                itemTypeRegistry.get(g.getItemTypeCode()).name(), g.getCloseAt(), now);
     }
 
     private Map<String, String> readValues(String json) {

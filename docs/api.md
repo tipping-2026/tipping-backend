@@ -147,13 +147,13 @@
 { "data": [
   { "code": "GENERAL", "name": "일반 물품", "inputFields": [] },
   { "code": "EVENT_TICKET", "name": "행사 티켓", "inputFields": [
-      { "name": "eventAt", "inputBy": "ADMIN", "format": "DATETIME", "options": null, "required": true } ] }
+      { "name": "eventAt", "label": "행사 일시", "inputBy": "ADMIN", "format": "DATETIME", "options": null, "required": true } ] }
 ] }
 ```
 
-`InputField` — `name`(키), `inputBy`(`ADMIN`: 공구 등록 때 관리자가 / `PARTICIPANT`: 결제 때 참여자가), `format`(`TEXT` | `NUMBER` | `DATETIME` | `SELECT`), `options`(`SELECT`일 때 선택지), `required`.
+`InputField` — `name`(키), `label`(물품 종류가 정한 표시 이름), `inputBy`(`ADMIN`: 공구 등록 때 관리자가 / `PARTICIPANT`: 결제 때 참여자가), `format`(`TEXT` | `NUMBER` | `DATETIME` | `SELECT`), `options`(`SELECT`일 때 선택지), `required`.
 
-- `ItemType` 인터페이스에 `name()`을 추가한다(백엔드 작업).
+- 목록의 표시 이름과 입력 라벨은 각 `ItemType` 구현이 제공한다.
 - 공구 등록 화면은 종류를 고르면 `inputBy: ADMIN` 항목만 입력란으로 만든다. 결제 화면은 `inputBy: PARTICIPANT` 항목만 만든다.
 
 ### GET /api/payment-methods ✅
@@ -197,11 +197,12 @@
   "id": 1, "name": "학과 후드티 공동구매", "price": 39000,
   "joinedCount": 2, "targetCount": 30, "capacity": 50,
   "openAt": "2026-12-02T09:00:00", "status": "OPEN",
-  "itemTypeCode": "GENERAL", "itemTypeName": "일반 물품", "closeAt": "2026-12-31T23:59:00"
+  "itemTypeCode": "GENERAL", "itemTypeName": "일반 물품", "closeAt": "2026-12-31T23:59:00",
+  "serverTime": "2026-12-02T23:20:00"
 } ] }
 ```
 
-- 필드: `id, name, price, joinedCount, targetCount, capacity, openAt, status, itemTypeCode, itemTypeName, closeAt`(구현 완료).
+- 필드: `id, name, price, joinedCount, targetCount, capacity, openAt, status, itemTypeCode, itemTypeName, closeAt, serverTime`. 각 항목의 `serverTime`은 같은 목록 요청에서 한 번 정한 서버 시각이다.
 - `joinedCount` = 자리를 확보한 인원(`capacity − remainingSeats`).
 
 ### GET /api/group-buys/{id} ✅ (U-04)
@@ -210,7 +211,8 @@
 { "data": {
   "summary": { "id": 1, "name": "…", "price": 39000, "joinedCount": 2, "targetCount": 30, "capacity": 50,
                "openAt": "2026-12-02T09:00:00", "status": "OPEN",
-               "itemTypeCode": "GENERAL", "itemTypeName": "일반 물품", "closeAt": "2026-12-31T23:59:00" },
+               "itemTypeCode": "GENERAL", "itemTypeName": "일반 물품", "closeAt": "2026-12-31T23:59:00",
+               "serverTime": "2026-12-02T23:20:00" },
   "description": "…", "itemValues": { },
   "inputFields": [ ],
   "remainingSeats": 48,
@@ -280,7 +282,7 @@
 ```json
 { "data": [ {
   "participationId": 17, "groupBuyId": 1, "groupBuyName": "학과 후드티 공동구매",
-  "groupBuyStatus": "OPEN", "status": "PAYMENT_PENDING", "refunded": false,
+  "groupBuyStatus": "OPEN", "closeAt": "2026-12-20T23:59:00", "status": "PAYMENT_PENDING", "refunded": false,
   "queueNo": 37, "confirmedOrder": 37, "capacity": 50,
   "amount": 39000, "methodCode": "CARD", "methodName": "카드",
   "inputValues": { "size": "L" },
@@ -397,7 +399,7 @@
 | U-14 | `POST /api/me/notifications/{id}/read` | USER | ✅ |
 | U-14 | `POST /api/me/notifications/read-all` | USER | ✅ |
 
-- `GET /api/me/notifications` — 최신순. `limit` 기본 30. `{ "data": [ { "id": 41, "type": "PARTICIPATION_CONFIRMED", "message": "…", "read": false, "createdAt": "2026-12-04T10:21:03" } ] }`
+- `GET /api/me/notifications` — 최신순. `limit` 기본 30. `{ "data": [ { "id": 41, "type": "PARTICIPATION_CONFIRMED", "message": "…", "read": false, "createdAt": "2026-12-04T10:21:03", "groupBuyId": 1 } ] }`. 연결할 공구가 없는 알림의 `groupBuyId`는 `null`이다.
 - `GET …/unread-count` — `{ "data": { "count": 3 } }` (종 아이콘 숫자. 모든 화면에서 30초마다 또는 SSE `notification` 이벤트로 갱신)
 - `POST …/{id}/read`, `POST …/read-all` — 응답 `data: null`. 오류 `N001`.
 

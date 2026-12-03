@@ -61,26 +61,33 @@ public class ParticipationService {
         LocalDateTime now = LocalDateTime.now();
         joinPolicy.check(accountId, groupBuy, now);
 
-        EnqueueResult result = enqueueOrRejoin(accountId, groupBuy);
+        EnqueueResult result = enqueue(accountId, groupBuy, null);
 
-        // 진행 중인 참여에서 다시 눌러도 기존 순번을 그대로 돌려준다 (멱등)
         if (result.alreadyJoined()) {
-            ParticipationStatus status = participationRepository
-                    .findByGroupBuyIdAndAccountIdAndQueueNo(groupBuyId, accountId, result.queueNo())
-                    .map(Participation::getStatus).orElse(ParticipationStatus.WAITING);
-            return new JoinResponse(result.queueNo(), status, status == ParticipationStatus.WAITING ? -1 : 0);
+            ParticipationStatus status = queueEntryStatus(groupBuyId, accountId, result.queueNo());
+            if (!status.isEnded()) {
+                return new JoinResponse(result.queueNo(), status, status == ParticipationStatus.WAITING ? -1 : 0);
+            }
+
+            // 동시 재참여가 있으면 그 요청이 받은 새 순번을 그대로 쓴다.
+            result = enqueue(accountId, groupBuy, result.queueNo());
+            if (result.alreadyJoined()) {
+                status = queueEntryStatus(groupBuyId, accountId, result.queueNo());
+                return new JoinResponse(result.queueNo(), status, status == ParticipationStatus.WAITING ? -1 : 0);
+            }
         }
         if (!result.seated()) {
             return new JoinResponse(result.queueNo(), ParticipationStatus.WAITING, -1);
         }
 
+        long queueNo = result.queueNo();
         try {
             transactionTemplate.executeWithoutResult(tx -> {
                 if (groupBuyRepository.decreaseSeat(groupBuyId) == 0) {
                     throw new BusinessException(CommonErrorCode.INTERNAL_ERROR);
                 }
                 // 참여는 공구가 만든다. 계정은 참조만 얻고(조회 없음), 공구의 참여 목록은 읽지 않는다.
-                Participation participation = groupBuy.join(accountRepository.getReferenceById(accountId), result.queueNo());
+                Participation participation = groupBuy.join(accountRepository.getReferenceById(accountId), queueNo);
                 participation.seat(now);
                 participationRepository.save(participation);
             });
@@ -89,28 +96,24 @@ public class ParticipationService {
             waitingQueueRepository.remove(groupBuyId, accountId);
             throw e;
         }
-        return new JoinResponse(result.queueNo(), ParticipationStatus.SEATED, 0);
+        return new JoinResponse(queueNo, ParticipationStatus.SEATED, 0);
     }
 
-    // 줄에 선다. 이미 줄에 있는데 그 항목의 참여가 끝났으면(실패·취소) 옛 항목을 치우고 맨 뒤에 새로 선다.
-    // 끝났는지 확인은 이미 줄에 있는 경우에만 한다(처음 서는 경로는 DB를 더 읽지 않는다).
-    private EnqueueResult enqueueOrRejoin(Long accountId, GroupBuy groupBuy) {
+    private EnqueueResult enqueue(Long accountId, GroupBuy groupBuy, Long endedQueueNo) {
         Long groupBuyId = groupBuy.getId();
         try {
-            EnqueueResult result = waitingQueueRepository.enqueue(groupBuyId, accountId, groupBuy.getCapacity());
-            if (result.alreadyJoined() && isEnded(groupBuyId, accountId, result.queueNo())) {
-                waitingQueueRepository.removeEnded(groupBuyId, accountId, result.queueNo());
-                result = waitingQueueRepository.enqueue(groupBuyId, accountId, groupBuy.getCapacity());
+            if (endedQueueNo != null) {
+                waitingQueueRepository.removeEnded(groupBuyId, accountId, endedQueueNo);
             }
-            return result;
+            return waitingQueueRepository.enqueue(groupBuyId, accountId, groupBuy.getCapacity());
         } catch (DataAccessException e) {
             throw new BusinessException(ParticipationErrorCode.QUEUE_UNAVAILABLE);
         }
     }
 
-    private boolean isEnded(Long groupBuyId, Long accountId, long queueNo) {
-        return participationRepository.findByGroupBuyIdAndAccountIdAndQueueNo(groupBuyId, accountId, queueNo)
-                .map(p -> p.getStatus().isEnded()).orElse(false);
+    private ParticipationStatus queueEntryStatus(Long groupBuyId, Long accountId, long queueNo) {
+        return participationRepository.findQueueEntryStatus(groupBuyId, accountId, queueNo)
+                .orElse(ParticipationStatus.WAITING);
     }
 
     public PositionResponse getPosition(Long accountId, Long groupBuyId) {
@@ -215,7 +218,7 @@ public class ParticipationService {
                 : participationRepository.countByGroupBuyIdAndStatusInAndConfirmedAtLessThanEqual(g.getId(),
                         EnumSet.of(ParticipationStatus.PAYMENT_PENDING, ParticipationStatus.CONFIRMED), p.getConfirmedAt());
         boolean canCancel = p.getStatus() == ParticipationStatus.PAYMENT_PENDING && g.isOpen(now);
-        return new ParticipationDetailResponse(p.getId(), g.getId(), g.getName(), g.statusAt(now), p.getStatus(),
+        return new ParticipationDetailResponse(p.getId(), g.getId(), g.getName(), g.statusAt(now), g.getCloseAt(), p.getStatus(),
                 p.isRefunded(), p.getQueueNo(), order, g.getCapacity(), p.getAmount(), p.getMethodCode(),
                 p.getMethodCode() == null ? null : paymentMethodRegistry.get(p.getMethodCode()).name(),
                 readValues(p.getInputValues()), p.getStatus() == ParticipationStatus.SEATED ? p.getPayDeadline() : null,

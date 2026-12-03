@@ -63,7 +63,8 @@ class NotificationAndAlertTest extends PaymentTestBase {
                 .andExpect(jsonPath("$.data.length()").value(3))
                 .andExpect(jsonPath("$.data[0].message").value("셋째"))
                 .andExpect(jsonPath("$.data[2].message").value("첫째"))
-                .andExpect(jsonPath("$.data[0].read").value(false));
+                .andExpect(jsonPath("$.data[0].read").value(false))
+                .andExpect(jsonPath("$.data[0].groupBuyId").value(org.hamcrest.Matchers.nullValue()));
         mvc.perform(get("/api/me/notifications").param("limit", "2").header("Authorization", bearer(a)))
                 .andExpect(jsonPath("$.data.length()").value(2));
         mvc.perform(get("/api/me/notifications/unread-count").header("Authorization", bearer(a)))

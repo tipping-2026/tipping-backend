@@ -102,7 +102,8 @@ public class ClosingScheduler {
                 if (succeeded || p.isRefunded()) {
                     notificationService.notify(p.getAccount().getId(), succeeded ? "GROUPBUY_SUCCEEDED" : "GROUPBUY_FAILED",
                             succeeded ? "공동구매가 성사되어 결제가 확정되었습니다: " + groupBuy.getName()
-                                    : "목표 인원에 못 미쳐 공동구매가 무산되었습니다. 결제 보류를 해제했습니다: " + groupBuy.getName());
+                                    : "목표 인원에 못 미쳐 공동구매가 무산되었습니다. 결제 보류를 해제했습니다: " + groupBuy.getName(),
+                            groupBuyId);
                 }
             }
         });

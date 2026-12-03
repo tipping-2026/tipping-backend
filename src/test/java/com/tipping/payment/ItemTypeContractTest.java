@@ -95,6 +95,7 @@ class ItemTypeContractTest extends PaymentTestBase {
             Set<String> names = new HashSet<>();
             for (InputField f : t.inputFields()) {
                 assertThat(f.name()).isNotBlank();
+                assertThat(f.label()).as("항목 라벨(한글 표시 이름) " + f.name()).isNotBlank();
                 assertThat(names.add(f.name())).as("항목 이름 중복 " + f.name()).isTrue();
                 assertThat(INPUT_BY).contains(f.inputBy());
                 assertThat(f.format()).isNotBlank();

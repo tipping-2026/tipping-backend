@@ -36,10 +36,14 @@ public class Notification extends BaseTimeEntity {
 
     private LocalDateTime readAt;
 
-    Notification(Account account, String type, String message) {
+    // 알림이 가리키는 공구. 공구와 관계없는 알림은 null (FK 없이 ID만 둔다: 알림은 공구가 없어져도 남는 기록이다)
+    private Long groupBuyId;
+
+    Notification(Account account, String type, String message, Long groupBuyId) {
         this.account = account;
         this.type = type;
         this.message = message;
+        this.groupBuyId = groupBuyId;
     }
 
     public void markRead(LocalDateTime now) {

@@ -25,6 +25,14 @@ public interface ParticipationRepository extends JpaRepository<Participation, Lo
     // 지금 줄 항목(순번)에 해당하는 참여. 순번은 참여마다 다르다.
     Optional<Participation> findByGroupBuyIdAndAccountIdAndQueueNo(Long groupBuyId, Long accountId, long queueNo);
 
+    @Query("""
+            select p.status from Participation p
+            where p.groupBuy.id = :groupBuyId and p.account.id = :accountId and p.queueNo = :queueNo
+            """)
+    Optional<ParticipationStatus> findQueueEntryStatus(@Param("groupBuyId") Long groupBuyId,
+                                                      @Param("accountId") Long accountId,
+                                                      @Param("queueNo") long queueNo);
+
     @EntityGraph(attributePaths = "groupBuy")
     Optional<Participation> findWithGroupBuyByIdAndAccountId(Long id, Long accountId);
 
