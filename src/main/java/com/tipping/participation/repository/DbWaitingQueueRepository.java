@@ -8,8 +8,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -26,6 +28,8 @@ import org.springframework.stereotype.Repository;
 @ConditionalOnProperty(name = "tipping.queue", havingValue = "db")
 @RequiredArgsConstructor
 public class DbWaitingQueueRepository implements WaitingQueueRepository {
+
+    private static final int MAX_LOCK_ATTEMPTS = 4;
 
     private final JdbcTemplate jdbc;
 
@@ -44,14 +48,14 @@ public class DbWaitingQueueRepository implements WaitingQueueRepository {
     @Override
     public EnqueueResult enqueue(Long groupBuyId, Long accountId, int capacity) {
         KeyHolder keys = new GeneratedKeyHolder();
-        int inserted = jdbc.update(con -> {
+        int inserted = retryOnLockConflict(() -> jdbc.update(con -> {
             PreparedStatement ps = con.prepareStatement(
                     "INSERT IGNORE INTO waiting_queue (group_buy_id, account_id, status) VALUES (?, ?, 'WAITING')",
                     Statement.RETURN_GENERATED_KEYS);
             ps.setLong(1, groupBuyId);
             ps.setLong(2, accountId);
             return ps;
-        }, keys);
+        }, keys));
         if (inserted == 0) {
             Long existing = findQueueNo(groupBuyId, accountId);
             if (existing == null) {
@@ -108,8 +112,8 @@ public class DbWaitingQueueRepository implements WaitingQueueRepository {
     // 순번(id)이 같을 때만 지운다. 행을 지우고 다시 넣으면 AUTO_INCREMENT라 새 순번이 나온다.
     @Override
     public void removeEnded(Long groupBuyId, Long accountId, long queueNo) {
-        jdbc.update("DELETE FROM waiting_queue WHERE id = ? AND group_buy_id = ? AND account_id = ?",
-                queueNo, groupBuyId, accountId);
+        retryOnLockConflict(() -> jdbc.update("DELETE FROM waiting_queue WHERE id = ? AND group_buy_id = ? AND account_id = ?",
+                queueNo, groupBuyId, accountId));
     }
 
     @Override
@@ -173,6 +177,20 @@ public class DbWaitingQueueRepository implements WaitingQueueRepository {
             Map<String, Object> row = rows.get(0);
             if (jdbc.update("UPDATE waiting_queue SET status = 'ADMITTED' WHERE id = ? AND status = 'WAITING'", row.get("id")) == 1) {
                 return ((Number) row.get("account_id")).longValue();
+            }
+        }
+    }
+
+    // 같은 계정의 INSERT IGNORE와 이전 순번 DELETE가 겹치면 InnoDB가 한 문장을 롤백할 수 있다.
+    // 롤백된 자동 커밋 문장만 다시 실행한다. 자리 차감은 이 재시도에 포함하지 않는다.
+    private int retryOnLockConflict(Supplier<Integer> statement) {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return statement.get();
+            } catch (PessimisticLockingFailureException e) {
+                if (attempt == MAX_LOCK_ATTEMPTS) {
+                    throw e;
+                }
             }
         }
     }

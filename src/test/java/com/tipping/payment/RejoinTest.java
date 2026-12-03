@@ -14,6 +14,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 
 // 끝난 참여(실패·취소) 뒤 다시 참여하기: 진행 중이면 멱등, 끝났으면 맨 뒤에 새로 선다.
@@ -154,7 +155,7 @@ class RejoinTest extends PaymentTestBase {
         assertThat(third.queueNo()).isGreaterThan(waiting.queueNo());
     }
 
-    @Test
+    @RepeatedTest(8)
     @DisplayName("끝난 참여 뒤 같은 계정이 동시에 여러 번 눌러도 새 줄 항목은 하나이고 모두 같은 순번을 받는다")
     void concurrentRejoinCreatesOneEntry() throws Exception {
         GroupBuy g = groupBuy(5, 1);
