@@ -86,6 +86,33 @@ class WaitingQueueContractTest extends PaymentTestBase {
     }
 
     @Test
+    @DisplayName("끝난 참여의 줄 항목은 removeEnded로 치우면 새 순번으로 다시 서고, 순번이 다르면 지우지 않는다 (재참여)")
+    void removeEndedLetsAccountEnqueueAgainAtBack() {
+        long gb = 915_000L + System.nanoTime() % 1000;
+        EnqueueResult first = queue.enqueue(gb, 1L, 1);   // 자리
+        queue.enqueue(gb, 2L, 1);                         // 대기
+        assertThat(first.seated()).isTrue();
+
+        queue.removeEnded(gb, 1L, first.queueNo() + 99);   // 순번이 다르면 아무것도 안 한다
+        assertThat(queue.enqueue(gb, 1L, 1).alreadyJoined()).isTrue();
+
+        queue.removeEnded(gb, 1L, first.queueNo());
+        assertThat(queue.findQueueNo(gb, 1L)).isNull();
+        EnqueueResult again = queue.enqueue(gb, 1L, 1);
+        assertThat(again.alreadyJoined()).isFalse();
+        assertThat(again.queueNo()).isGreaterThan(first.queueNo());
+        assertThat(again.seated()).isFalse();   // 자리는 그대로 없다(반납은 admitNext가 한다)
+        assertThat(queue.waitingRank(gb, 1L)).isEqualTo(1L);   // 맨 뒤
+
+        // 다시 선 항목은 옛 순번으로는 지워지지 않는다
+        queue.removeEnded(gb, 1L, first.queueNo());
+        assertThat(queue.findQueueNo(gb, 1L)).isEqualTo(again.queueNo());
+        // 줄에 없는 계정에 불러도 아무 일 없다
+        queue.removeEnded(gb, 77L, 5L);
+        assertThat(queue.findQueueNo(gb, 77L)).isNull();
+    }
+
+    @Test
     @DisplayName("반납된 자리는 맨 앞 대기자에게 넘어가고, 그 뒤에 온 사람은 새치기하지 못한다. 대기자가 없으면 자리가 늘어난다")
     void admitNextGivesSeatToFrontWaiterThenOpensSeat() {
         long gb = 920_000L + System.nanoTime() % 1000;

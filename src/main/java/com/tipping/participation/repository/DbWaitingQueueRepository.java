@@ -105,6 +105,13 @@ public class DbWaitingQueueRepository implements WaitingQueueRepository {
         jdbc.update("DELETE FROM waiting_queue WHERE group_buy_id = ? AND account_id = ?", groupBuyId, accountId);
     }
 
+    // 순번(id)이 같을 때만 지운다. 행을 지우고 다시 넣으면 AUTO_INCREMENT라 새 순번이 나온다.
+    @Override
+    public void removeEnded(Long groupBuyId, Long accountId, long queueNo) {
+        jdbc.update("DELETE FROM waiting_queue WHERE id = ? AND group_buy_id = ? AND account_id = ?",
+                queueNo, groupBuyId, accountId);
+    }
+
     @Override
     public void restoreSeat(Long groupBuyId) {
         jdbc.update("UPDATE queue_seat SET seats = seats + 1 WHERE group_buy_id = ?", groupBuyId);

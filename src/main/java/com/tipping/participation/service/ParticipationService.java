@@ -34,6 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 // 참여하기 흐름 (QA-2 C Redis 대기열 + DB 자리)
 // 1. JoinPolicy.check → 2. Redis Lua 한 번(계정당 1건·순번·자리 차감)
 // 3. 자리를 받았으면 decreaseSeat + groupBuy.join으로 만든 Participation 저장(한 트랜잭션) → 4. 실패하면 Redis 자리를 되돌림(R1)
+// 끝난 참여(실패·취소)는 행과 결제 작업 기록을 남기고, 같은 공구에 다시 참여하면 맨 뒤에 새 순번으로 서서 새 참여 행을 만든다.
 // 자리 반납(포기·만료·결제 실패·취소)은 releaseSeat 하나로 모인다: DB 자리 +1 → 맨 앞 대기자에게 자리 넘김(admitNext) → 입장 워커.
 @Slf4j
 @Service
@@ -60,16 +61,12 @@ public class ParticipationService {
         LocalDateTime now = LocalDateTime.now();
         joinPolicy.check(accountId, groupBuy, now);
 
-        EnqueueResult result;
-        try {
-            result = waitingQueueRepository.enqueue(groupBuyId, accountId, groupBuy.getCapacity());
-        } catch (DataAccessException e) {
-            throw new BusinessException(ParticipationErrorCode.QUEUE_UNAVAILABLE);
-        }
+        EnqueueResult result = enqueueOrRejoin(accountId, groupBuy);
 
-        // 다시 눌러도 기존 순번을 그대로 돌려준다 (멱등)
+        // 진행 중인 참여에서 다시 눌러도 기존 순번을 그대로 돌려준다 (멱등)
         if (result.alreadyJoined()) {
-            ParticipationStatus status = participationRepository.findByGroupBuyIdAndAccountId(groupBuyId, accountId)
+            ParticipationStatus status = participationRepository
+                    .findByGroupBuyIdAndAccountIdAndQueueNo(groupBuyId, accountId, result.queueNo())
                     .map(Participation::getStatus).orElse(ParticipationStatus.WAITING);
             return new JoinResponse(result.queueNo(), status, status == ParticipationStatus.WAITING ? -1 : 0);
         }
@@ -95,6 +92,27 @@ public class ParticipationService {
         return new JoinResponse(result.queueNo(), ParticipationStatus.SEATED, 0);
     }
 
+    // 줄에 선다. 이미 줄에 있는데 그 항목의 참여가 끝났으면(실패·취소) 옛 항목을 치우고 맨 뒤에 새로 선다.
+    // 끝났는지 확인은 이미 줄에 있는 경우에만 한다(처음 서는 경로는 DB를 더 읽지 않는다).
+    private EnqueueResult enqueueOrRejoin(Long accountId, GroupBuy groupBuy) {
+        Long groupBuyId = groupBuy.getId();
+        try {
+            EnqueueResult result = waitingQueueRepository.enqueue(groupBuyId, accountId, groupBuy.getCapacity());
+            if (result.alreadyJoined() && isEnded(groupBuyId, accountId, result.queueNo())) {
+                waitingQueueRepository.removeEnded(groupBuyId, accountId, result.queueNo());
+                result = waitingQueueRepository.enqueue(groupBuyId, accountId, groupBuy.getCapacity());
+            }
+            return result;
+        } catch (DataAccessException e) {
+            throw new BusinessException(ParticipationErrorCode.QUEUE_UNAVAILABLE);
+        }
+    }
+
+    private boolean isEnded(Long groupBuyId, Long accountId, long queueNo) {
+        return participationRepository.findByGroupBuyIdAndAccountIdAndQueueNo(groupBuyId, accountId, queueNo)
+                .map(p -> p.getStatus().isEnded()).orElse(false);
+    }
+
     public PositionResponse getPosition(Long accountId, Long groupBuyId) {
         Long queueNo = waitingQueueRepository.findQueueNo(groupBuyId, accountId);
         if (queueNo == null) {
@@ -103,7 +121,9 @@ public class ParticipationService {
         GroupBuy groupBuy = groupBuyRepository.findById(groupBuyId)
                 .orElseThrow(() -> new BusinessException(GroupBuyErrorCode.GROUPBUY_NOT_FOUND));
         LocalDateTime now = LocalDateTime.now();
-        Optional<Participation> participation = participationRepository.findByGroupBuyIdAndAccountId(groupBuyId, accountId);
+        // 지금 줄 항목(순번)의 참여. 끝난 참여가 있어도 다시 줄을 섰으면 그 새 항목을 본다.
+        Optional<Participation> participation = participationRepository
+                .findByGroupBuyIdAndAccountIdAndQueueNo(groupBuyId, accountId, queueNo);
         if (participation.isPresent()) {
             Participation p = participation.get();
             boolean seated = p.getStatus() == ParticipationStatus.SEATED;
@@ -131,11 +151,16 @@ public class ParticipationService {
 
     // 대기 나가기 (U-08): 대기 중일 때만. 자리를 확보했으면 결제 포기(U-10)를 써야 한다.
     public void leave(Long accountId, Long groupBuyId) {
-        Optional<Participation> seated = participationRepository.findByGroupBuyIdAndAccountId(groupBuyId, accountId);
-        if (seated.isPresent()) {
+        Long queueNo = waitingQueueRepository.findQueueNo(groupBuyId, accountId);
+        // 줄 항목에 해당하는 참여가 있으면 자리를 확보한 것이다. 줄 항목이 없을 때는 끝나지 않은 참여가 있는 경우만 막는다.
+        boolean seated = queueNo == null
+                ? participationRepository.findByGroupBuyIdAndAccountId(groupBuyId, accountId)
+                        .map(p -> !p.getStatus().isEnded()).orElse(false)
+                : participationRepository.findByGroupBuyIdAndAccountIdAndQueueNo(groupBuyId, accountId, queueNo).isPresent();
+        if (seated) {
             throw new BusinessException(ParticipationErrorCode.ALREADY_JOINED);
         }
-        if (waitingQueueRepository.findQueueNo(groupBuyId, accountId) == null) {
+        if (queueNo == null) {
             throw new BusinessException(ParticipationErrorCode.NOT_IN_QUEUE);
         }
         waitingQueueRepository.remove(groupBuyId, accountId);
