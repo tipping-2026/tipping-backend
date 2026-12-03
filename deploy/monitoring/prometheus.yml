@@ -1,0 +1,18 @@
+# Prometheus 설정 템플릿. ${APP_HOST} 등은 prometheus-entrypoint.sh가 시작할 때 환경변수로 바꾼다.
+global:
+  scrape_interval: 5s       # 측정 중 변화를 보려고 짧게 둔다 (앱의 사용자 지표 갱신 주기도 5초)
+  evaluation_interval: 15s
+
+scrape_configs:
+  # 티핑 앱: 관리 포트(8081)의 Micrometer 지표 (HTTP 서버·Hikari·JVM·tipping_*)
+  - job_name: tipping-app
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["${APP_HOST}:${MANAGEMENT_PORT}"]
+
+  # 앱 서버 호스트(CPU·메모리·디스크·네트워크): deploy/docker-compose.yml의 node-exporter
+  - job_name: node
+    static_configs:
+      - targets: ["${APP_HOST}:${NODE_EXPORTER_PORT}"]
+
+  # k6 지표는 긁지 않고 k6가 remote write(/api/v1/write)로 보낸다. 가짜 PG는 지표 엔드포인트가 없어 대상에서 뺐다.

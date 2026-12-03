@@ -36,6 +36,9 @@ services:
       retries: 20
 
   app:
+    # 서버에서는 CI가 올린 GHCR 이미지를 받아 쓴다: docker compose -f deploy/docker-compose.yml --env-file deploy/.env pull app && ... up -d
+    # build 블록은 로컬에서 직접 빌드할 때(--build)만 쓴다. APP_TAG 기본은 latest, 특정 커밋은 sha-<짧은해시>
+    image: ghcr.io/tipping-2026/tipping-backend:${APP_TAG:-latest}
     build:
       context: ..
       dockerfile: Dockerfile
@@ -47,7 +50,10 @@ services:
         condition: service_healthy
     ports:
       - "8080:8080"
+      - "${MANAGEMENT_PORT:-8081}:${MANAGEMENT_PORT:-8081}"   # 지표(/actuator/prometheus). 보안 그룹에서 Test Node(Prometheus)만 허용한다
     environment:
+      TZ: Asia/Seoul   # MySQL(KST)과 JVM 시계를 맞춘다. UTC 호스트에서 시간 판단이 어긋나는 것을 막는다
+      MANAGEMENT_PORT: ${MANAGEMENT_PORT:-8081}
       JAVA_OPTS: ${JAVA_OPTS:--Xms512m -Xmx512m}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/tipping?serverTimezone=Asia/Seoul&characterEncoding=UTF-8
@@ -63,6 +69,20 @@ services:
       TIPPING_CALLBACK_URL: ${TIPPING_CALLBACK_URL:?TIPPING_CALLBACK_URL을 .env에 채운다}
       FRONT_RETURN_URL: ${FRONT_RETURN_URL:?FRONT_RETURN_URL을 .env에 채운다}
       PG_SHARED_SECRET: ${PG_SHARED_SECRET:?PG_SHARED_SECRET을 .env에 채운다}
+
+  # 호스트(EC2) CPU·메모리·디스크·네트워크 지표. Test Node의 Prometheus가 9100을 긁어 간다 (보안 그룹: Test Node만 허용)
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Seoul
+    network_mode: host   # 호스트 네트워크를 그대로 보려면 host 모드여야 한다. 9100이 호스트에 바로 열린다
+    pid: host
+    command:
+      - "--path.rootfs=/host"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
+    volumes:
+      - /:/host:ro,rslave
 
 volumes:
   mysql-data:

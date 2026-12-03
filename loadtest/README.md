@@ -147,3 +147,21 @@ REDIS_HOST=<측정 Redis> loadtest/scripts/reset.sh  # Redis groupbuy:* 키도 �
 
 두 구현 모두 정원 초과 0, 순번 유일, 같은 계정은 한 번만 줄 서기를 지킨다(대기열 계약 테스트 `WaitingQueueContractTest`와 `ParticipationIntegrationTest`를 두 구현에 모두 돌린다).
 참여 확정(`group_buy.remaining_seats` 조건부 UPDATE + `participation` INSERT)은 두 구현 모두 같다.
+
+## 8. (선택) 측정 중 Grafana로 보기: k6 지표를 Prometheus로 보내기
+
+k6 요약 파일(`--summary-export`)이 **공식 결과**다. 아래는 측정 중에 응답 시간과 서버 상태를 한 화면(Grafana)에서 보려는 선택 출력이다. 이것을 켜도 기존 실행법과 요약 파일은 그대로다.
+
+Test Node(k6 서버)에서 모니터링 스택(Prometheus 9090, Grafana 3000)을 먼저 띄운다. 띄우는 법은 저장소 `README.md`의 "모니터링" 절을 본다.
+
+```bash
+export K6_PROMETHEUS_RW_SERVER_URL=http://localhost:9090/api/v1/write
+export K6_PROMETHEUS_RW_TREND_STATS="p(95),p(99),avg,max"     # 대시보드가 p95·p99·avg를 쓴다
+
+k6 run -o experimental-prometheus-rw --tag testid=s1a-redis-1   -e BASE_URL=http://<앱>:8080 -e GROUP_BUY_ID=$GB -e TOKENS_FILE=loadtest/tokens.txt   --summary-export=loadtest/results/s1a-redis.json loadtest/k6/s1a.js
+```
+
+- `--tag testid=<회차>`: 회차를 구분하는 이름(예 `s1a-redis-1`). 대시보드 위쪽 "측정 회차" 선택에서 고른다. 회차마다 다르게 붙인다.
+- Docker로 돌릴 때: `docker run --rm --network host -e K6_PROMETHEUS_RW_SERVER_URL -e K6_PROMETHEUS_RW_TREND_STATS -v "$PWD/loadtest:/lt" grafana/k6:1.0.0 run -o experimental-prometheus-rw --tag testid=... ... /lt/k6/s1a.js`
+- Prometheus가 꺼져 있어도 k6는 요약을 만들지만 remote write 오류 로그가 나온다. 측정 전에 `curl localhost:9090/-/ready`로 확인한다.
+- 대시보드의 앱·서버 패널은 k6와 무관하게 Prometheus가 앱 서버(8081, 9100)를 긁어 채운다.

@@ -35,6 +35,21 @@ jwt:
   # 측정 때 토큰이 끊기지 않게 환경변수로 늘린다 (loadtest/README.md)
   access-token-validity-seconds: ${JWT_ACCESS_TOKEN_SECONDS:3600}
 
+# 관측 (Prometheus). 지표는 앱 포트(8080)가 아니라 관리 포트에서만 연다. 8081은 보안 그룹에서 내부(Test Node)만 열 것
+management:
+  server:
+    port: ${MANAGEMENT_PORT:8081}
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  metrics:
+    tags:
+      application: tipping-backend
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
