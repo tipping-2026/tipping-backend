@@ -84,3 +84,15 @@ curl localhost:8080/api/item-types      # 확인
 - QA-2 측정 때 구현을 바꾸려면 `.env`의 `TIPPING_QUEUE`(`redis`/`db`)를 고치고 `docker compose ... up -d app`으로 앱만 다시 띄운다. 측정 절차는 `loadtest/README.md`.
 - 이미지 확인: Dockerfile을 빌드해 컨테이너로 올려 `/api/item-types`·`/api/payment-methods` 응답과 Redis AOF(`appendonly yes`, `everysec`)를 확인했다.
 
+
+## CI/CD
+
+GitHub Actions 워크플로: `.github/workflows/ci-cd.yml`
+
+- **언제**: `main`·`dev`에 push, `main`을 향한 PR, 수동 실행(`workflow_dispatch`). 같은 브랜치의 이전 실행은 새 실행이 시작되면 취소된다.
+- **test**: Java 25(Temurin)로 `./gradlew test`. 서비스 컨테이너로 `mysql:8.4`(호스트 3307, 테스트 DB `tipping_test`는 `docker/mysql-init`으로 생성)와 `redis:7.4`(호스트 6380)를 로컬 `docker-compose.yml`과 같은 버전·포트로 띄운다. 실패하면 `build/reports/tests`를 artifact로 올린다.
+- **image**: `main`에서 test가 통과하면 Dockerfile을 빌드해 GHCR에 올린다.
+  - 주소: `ghcr.io/<소유자(소문자)>/tipping-backend`
+  - 태그: `latest`, 짧은 커밋 해시(예: `sha-1a2b3c4`)
+- GHCR 패키지는 처음 올라가면 비공개다. 서버에서 로그인 없이 받으려면 GitHub의 패키지 설정에서 공개로 바꾸거나, 서버에서 `docker login ghcr.io`를 한다.
+- 서버 배포(SSH 등)는 클라우드가 정해진 뒤 추가한다.

@@ -1,0 +1,109 @@
+# 서버 배포 단계는 클라우드 결정 뒤 추가한다.
+name: CI/CD
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # 로컬 docker-compose.yml과 같은 이미지·포트. 테스트는 localhost:3307(MySQL)·6380(Redis)을 쓴다.
+    services:
+      mysql:
+        image: mysql:8.4
+        ports:
+          - 3307:3306
+        env:
+          MYSQL_ROOT_PASSWORD: local-root-pw
+          TZ: Asia/Seoul
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -plocal-root-pw"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      redis:
+        image: redis:7.4
+        ports:
+          - 6380:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+
+      # 서비스 컨테이너는 서버 기본 문자셋을 바꿀 수 없어, 로컬 초기화 스크립트(docker/mysql-init)로 테스트 DB를 만든다.
+      - name: 테스트 DB 생성
+        run: mysql -h 127.0.0.1 -P 3307 -uroot -plocal-root-pw < docker/mysql-init/01-test-db.sql
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: 테스트
+        run: |
+          chmod +x gradlew
+          ./gradlew test --no-daemon
+
+      - name: 테스트 리포트 업로드
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: build/reports/tests
+          if-no-files-found: ignore
+
+  image:
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE_NAME: tipping-backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 이미지 이름 (소유자 소문자)
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${IMAGE_NAME}" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha,format=short
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
