@@ -13,6 +13,7 @@ import com.tipping.groupbuy.entity.GroupBuy;
 import com.tipping.participation.entity.Participation;
 import com.tipping.push.service.NotificationService;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,7 +63,7 @@ class ResponseFieldsTest extends PaymentTestBase {
         GroupBuy g = groupBuy(5, 2);
         Account a = account();
         Participation p = join(a, g);
-        String closeAt = groupBuyRepository.findById(g.getId()).orElseThrow().getCloseAt().toString();
+        String closeAt = groupBuyRepository.findById(g.getId()).orElseThrow().getCloseAt().format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
 
         mvc.perform(get("/api/participations/" + p.getId()).header("Authorization", bearer(a)))
                 .andExpect(status().isOk())
