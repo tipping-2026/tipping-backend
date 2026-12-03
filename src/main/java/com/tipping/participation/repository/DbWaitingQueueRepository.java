@@ -73,7 +73,7 @@ public class DbWaitingQueueRepository implements WaitingQueueRepository {
         boolean seated = false;
         if (seats != null && seats > 0
                 && jdbc.update("UPDATE queue_seat SET seats = seats - 1 WHERE group_buy_id = ? AND seats > 0", groupBuyId) == 1) {
-            jdbc.update("UPDATE waiting_queue SET status = 'SEATED' WHERE id = ?", queueNo);
+            retryOnLockConflict(() -> jdbc.update("UPDATE waiting_queue SET status = 'SEATED' WHERE id = ?", queueNo));
             seated = true;
         }
         return new EnqueueResult(queueNo, seated, false);
@@ -181,7 +181,7 @@ public class DbWaitingQueueRepository implements WaitingQueueRepository {
         }
     }
 
-    // 같은 계정의 INSERT IGNORE와 이전 순번 DELETE가 겹치면 InnoDB가 한 문장을 롤백할 수 있다.
+    // 같은 계정의 INSERT IGNORE가 이전 순번 삭제나 새 행 상태 갱신과 겹치면 InnoDB가 한 문장을 롤백할 수 있다.
     // 롤백된 자동 커밋 문장만 다시 실행한다. 자리 차감은 이 재시도에 포함하지 않는다.
     private int retryOnLockConflict(Supplier<Integer> statement) {
         for (int attempt = 1; ; attempt++) {

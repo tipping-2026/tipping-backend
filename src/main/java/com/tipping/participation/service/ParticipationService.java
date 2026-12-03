@@ -107,7 +107,9 @@ public class ParticipationService {
             }
             return waitingQueueRepository.enqueue(groupBuyId, accountId, groupBuy.getCapacity());
         } catch (DataAccessException e) {
-            throw new BusinessException(ParticipationErrorCode.QUEUE_UNAVAILABLE);
+            BusinessException unavailable = new BusinessException(ParticipationErrorCode.QUEUE_UNAVAILABLE);
+            unavailable.initCause(e);
+            throw unavailable;
         }
     }
 
